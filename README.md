@@ -11,7 +11,7 @@
 [![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Node 22](https://img.shields.io/badge/node-22-5FA04E?logo=nodedotjs&logoColor=white)](https://nodejs.org/)
 [![Last commit](https://img.shields.io/github/last-commit/hectorvh/GPRadar-UI)](https://github.com/hectorvh/GPRadar-UI/commits/main)
-[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24339830.svg)](https://doi.org/10.5281/zenodo.24339830)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24382017.svg)](https://doi.org/10.5281/zenodo.24382017)
 [![Netlify Status](https://api.netlify.com/api/v1/badges/832105c0-007e-472d-98fd-152a91f883f3/deploy-status)](https://app.netlify.com/projects/gpradar/deploys)
 
 **Live demo: <https://gpradar.hectorvh.com>**
