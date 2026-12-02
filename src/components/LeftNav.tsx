@@ -239,7 +239,17 @@ export function LeftNav({
         >
           {projectsNav}
         </Section>
-        <Section id="analyses" title="Analyses" open={open.analyses} onToggle={toggle('analyses')}>
+        <Section
+          id="analyses"
+          title="Analyses"
+          open={open.analyses}
+          onToggle={toggle('analyses')}
+          action={
+            <button type="button" className="sec-action" aria-label="New analysis" title="New analysis" onClick={onNewAnalysis}>
+              <PlusIcon />
+            </button>
+          }
+        >
           {analysesNav}
         </Section>
       </div>

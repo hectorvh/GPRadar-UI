@@ -35,7 +35,7 @@ import { TABLET_PANEL_W } from './lib/breakpoints'
 import { detectionsToCsv, downloadBlob, exportFilename } from './lib/csv'
 import { THRESHOLD_DEFAULT, filterByThreshold } from './lib/detections'
 import { annotatedPng } from './lib/exportPng'
-import { analysesOf, newId, nextName, type Analysis, type Project } from './lib/library'
+import { analysesOf, editedSampleName, newId, nextName, singleRunOutcome, type Analysis, type Project, type RunSetup } from './lib/library'
 import { EMPTY_META, parseMetadata, type MetaStrings } from './lib/metadata'
 import { projectZip } from './lib/projectZip'
 import { allowedMode } from './lib/settings'
@@ -102,6 +102,10 @@ export default function App() {
   const [moveId, setMoveId] = useState<string | null>(null)
   const [rejected, setRejected] = useState<string[]>([])
   const fileToken = useRef(0)
+  /** Mode and metadata the latest single run was sent with. */
+  const lastSetup = useRef<RunSetup | null>(null)
+  /** Setup of the picked sample's first finished run: a later run with another setup is saved as "(edited)". */
+  const firstSampleSetup = useRef<RunSetup | null>(null)
   /** Phones and tablets: the side menu drawer. */
   const [drawerOpen, setDrawerOpen] = useState(false)
   /** Phones: the setup bottom sheet (steps 2 and 3). */
@@ -157,6 +161,7 @@ export default function App() {
       setNotice(null)
       setView('processed')
       const base = { mode: allowedMode(m, settings), metadata: metaValues }
+      lastSetup.current = base
       run.run(src.type === 'sample' ? { ...base, sampleId: src.sample.id } : { ...base, file: src.file }, sourceKind(src))
     },
     [metaInvalid, metaValues, run, settings],
@@ -164,6 +169,7 @@ export default function App() {
 
   const pickSample = (s: Sample) => {
     fileToken.current++
+    firstSampleSetup.current = null
     const src: Source = { type: 'sample', sample: s }
     setProjectViewId(null)
     setDraft(null)
@@ -218,17 +224,32 @@ export default function App() {
     }
   }
 
-  // A finished single run becomes an analysis (or updates the one it re-ran).
+  // A finished single run becomes an analysis (or updates the one it re-ran). A bundled
+  // sample is only shown, unless it is re-run with an edited mode or metadata.
   useEffect(() => {
     onRunDone.current = (r: RunResponse) => {
-      if (analysisId && lib.getAnalysis(analysisId)) {
-        lib.updateAnalysis(analysisId, { result: r, mode: r.mode, threshold })
+      const sample = source?.type === 'sample' ? source.sample : null
+      const setup = lastSetup.current ?? { mode: r.mode, metadata: {} }
+      const outcome = singleRunOutcome({
+        analysisId: analysisId && lib.getAnalysis(analysisId) ? analysisId : null,
+        sampleId: sample?.id ?? null,
+        setup,
+        firstSampleSetup: firstSampleSetup.current,
+      })
+      if (outcome.kind === 'update') {
+        lib.updateAnalysis(outcome.id, { result: r, mode: r.mode, threshold })
+        return
+      }
+      if (outcome.kind === 'skip') {
+        firstSampleSetup.current ??= setup
         return
       }
       const label = source ? sourceTitle(source) : r.input.filename
-      const a = analysisFrom(r, label, source?.type === 'sample' ? source.sample.id : null, null, name ?? label)
+      const analysisName = outcome.editedSample && sample ? editedSampleName(sample.name) : (name ?? label)
+      const a = analysisFrom(r, label, sample?.id ?? null, null, analysisName)
       lib.saveAnalysis(a)
       setAnalysisId(a.id)
+      if (outcome.editedSample) setName(analysisName)
     }
     onBatchDone.current = (item: QueueItem, r: RunResponse) => {
       lib.saveAnalysis({ ...analysisFrom(r, item.label, item.sampleId ?? null, item.projectId, item.label), threshold: THRESHOLD_DEFAULT })
@@ -583,7 +604,8 @@ export default function App() {
   const closeDrawer = () => setDrawerOpen(false)
   const leftNavProps = {
     samples,
-    activeSampleId: !projectViewId && !draft && source?.type === 'sample' ? source.sample.id : null,
+    // A sample run is not an analysis: the sample is what is highlighted (until an edited re-run is saved).
+    activeSampleId: !projectViewId && !draft && !analysisId && source?.type === 'sample' ? source.sample.id : null,
     onPickSample: (s: Sample) => {
       closeDrawer()
       pickSample(s)

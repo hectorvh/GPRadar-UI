@@ -3,13 +3,17 @@ import { runResult } from './fixtures'
 import {
   analysesOf,
   analysesToPrune,
+  editedSampleName,
   independentAnalyses,
   nextName,
+  sameSetup,
   shownCount,
+  singleRunOutcome,
   sortItems,
   uniqueStems,
   type Analysis,
   type Project,
+  type RunSetup,
 } from './library'
 
 const an = (id: string, updatedAt: number, extra: Partial<Analysis> = {}): Analysis => ({
@@ -52,5 +56,46 @@ describe('library helpers', () => {
   })
   it('makes safe, unique file stems', () => {
     expect(uniqueStems(['scan a.png', 'scan a.jpg', 'Ü/../x'])).toEqual(['scan_a', 'scan_a_2', 'x'])
+  })
+})
+
+describe('single runs and samples', () => {
+  const first: RunSetup = { mode: 'detector', metadata: {} }
+  const edited: RunSetup = { mode: 'detector', metadata: { frequency_mhz: 250 } }
+
+  it('compares mode and metadata values', () => {
+    expect(sameSetup(first, { mode: 'detector', metadata: {} })).toBe(true)
+    expect(sameSetup(edited, { mode: 'detector', metadata: { frequency_mhz: 250 } })).toBe(true)
+    expect(sameSetup(first, edited)).toBe(false)
+    expect(sameSetup(first, { mode: 'full', metadata: {} })).toBe(false)
+    expect(sameSetup(edited, { mode: 'detector', metadata: { frequency_mhz: 400 } })).toBe(false)
+  })
+
+  it('does not save a sample run with the setup it was first run with', () => {
+    const base = { analysisId: null, sampleId: 'u', setup: first }
+    expect(singleRunOutcome({ ...base, firstSampleSetup: null })).toEqual({ kind: 'skip' })
+    expect(singleRunOutcome({ ...base, firstSampleSetup: first })).toEqual({ kind: 'skip' })
+  })
+
+  it('saves a sample re-run with an edited mode or metadata', () => {
+    expect(singleRunOutcome({ analysisId: null, sampleId: 'u', setup: edited, firstSampleSetup: first })).toEqual({
+      kind: 'save',
+      editedSample: true,
+    })
+    expect(
+      singleRunOutcome({ analysisId: null, sampleId: 'u', setup: { mode: 'full', metadata: {} }, firstSampleSetup: first }),
+    ).toEqual({ kind: 'save', editedSample: true })
+    expect(editedSampleName('Utility (Mendeley)')).toBe('Utility (Mendeley) (edited)')
+  })
+
+  it('saves every upload and updates an analysis that is re-run', () => {
+    expect(singleRunOutcome({ analysisId: null, sampleId: null, setup: first, firstSampleSetup: null })).toEqual({
+      kind: 'save',
+      editedSample: false,
+    })
+    expect(singleRunOutcome({ analysisId: 'a1', sampleId: 'u', setup: edited, firstSampleSetup: first })).toEqual({
+      kind: 'update',
+      id: 'a1',
+    })
   })
 })
