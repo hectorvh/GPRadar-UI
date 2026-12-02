@@ -1,8 +1,10 @@
 import { useState, type DragEvent } from 'react'
 import type { SamplesState } from '../hooks/useBackend'
 import { sampleKindLabel } from '../lib/source'
+import { SHOW_MPHIL_BANNER } from '../lib/mphil'
 import type { Sample } from '../lib/types'
 import { SampleIcon } from './icons'
+import { PrototypeBanner } from './MphilIntro'
 import { UploadDrop } from './UploadDrop'
 
 interface Props {
@@ -51,16 +53,58 @@ export function EmptyState({ fileError, checking, showSamples, samples, onPickSa
       }}
       onDrop={onDrop}
     >
+      {SHOW_MPHIL_BANNER && <PrototypeBanner />}
+
       <div className="empty-hero">
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10, minWidth: 0 }}>
           <h2 id="empty-title" style={{ fontSize: 22, fontWeight: 700, letterSpacing: '-0.015em', lineHeight: 1.2 }}>
-            Find buried pipes, cables and voids in GPR B‑scans
+            Detect buried objects in GPR scans
           </h2>
           <p style={{ color: 'var(--muted)', maxWidth: 560 }}>
             GPRadar finds the hyperbolas that buried objects leave in ground-penetrating radar profiles, with a YOLO model trained on real
-            GPR scans. {showSamples ? 'Run a sample to see it work, or upload your own scan.' : 'Upload a scan to start.'}
+            GPR scans.{' '}
+            {showSamples ? 'Run a sample to see it work, or upload your own scan.' : 'Upload a scan to start.'}
           </p>
         </div>
+      </div>
+
+      <div className="home-try">
+        <div className="input-step">
+          <p className="sec-title">1 · Input B-Scan</p>
+          <UploadDrop onFile={onFile} fileName={null} error={fileError} checking={checking} />
+        </div>
+
+        {showSamples && (
+          <div>
+            <p className="sec-title" style={{ marginBottom: 8 }}>
+              Or try a sample
+            </p>
+            <div className="sample-cards">
+              {samples.status === 'ok' &&
+                samples.samples.map((s) => (
+                  <button key={s.id} type="button" className="sample-card" onClick={() => onPickSample(s)} title={s.description}>
+                    <span className="sample-card-icon">
+                      <SampleIcon simulated={s.kind !== 'image'} />
+                    </span>
+                    <span style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0, flex: 1, textAlign: 'left' }}>
+                      <span style={{ fontWeight: 600 }}>{s.name}</span>
+                      <span style={{ fontSize: 12, color: 'var(--muted)' }}>{sampleKindLabel(s.kind)}</span>
+                    </span>
+                  </button>
+                ))}
+              {samples.status === 'loading' &&
+                [0, 1, 2].map((i) => <span key={i} className="skeleton" style={{ height: 62 }} aria-hidden="true" />)}
+              {samples.status === 'loading' && (
+                <span className="sr" aria-live="polite">
+                  {waking ? 'Starting the detector server…' : 'Loading samples…'}
+                </span>
+              )}
+              {samples.status === 'error' && (
+                <p style={{ color: 'var(--muted)', fontSize: 13 }}>Samples are unavailable right now. You can still upload a file</p>
+              )}
+            </div>
+          </div>
+        )}
       </div>
 
       <figure className="home-figure">
@@ -82,43 +126,6 @@ export function EmptyState({ fileError, checking, showSamples, samples, onPickSa
           ; data Mojahid et al. (2025), CC BY 4.0.
         </figcaption>
       </figure>
-
-      <div className="input-step">
-        <p className="sec-title">1 · Input B-Scan</p>
-        <UploadDrop onFile={onFile} fileName={null} error={fileError} checking={checking} />
-      </div>
-
-      {showSamples && (
-        <div>
-          <p className="sec-title" style={{ marginBottom: 8 }}>
-            Or try a sample
-          </p>
-          <div className="sample-cards">
-            {samples.status === 'ok' &&
-              samples.samples.map((s) => (
-                <button key={s.id} type="button" className="sample-card" onClick={() => onPickSample(s)} title={s.description}>
-                  <span className="sample-card-icon">
-                    <SampleIcon simulated={s.kind !== 'image'} />
-                  </span>
-                  <span style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0, flex: 1, textAlign: 'left' }}>
-                    <span style={{ fontWeight: 600 }}>{s.name}</span>
-                    <span style={{ fontSize: 12, color: 'var(--muted)' }}>{sampleKindLabel(s.kind)}</span>
-                  </span>
-                </button>
-              ))}
-            {samples.status === 'loading' &&
-              [0, 1, 2].map((i) => <span key={i} className="skeleton" style={{ height: 62 }} aria-hidden="true" />)}
-            {samples.status === 'loading' && (
-              <span className="sr" aria-live="polite">
-                {waking ? 'Starting the detector server…' : 'Loading samples…'}
-              </span>
-            )}
-            {samples.status === 'error' && (
-              <p style={{ color: 'var(--muted)', fontSize: 13 }}>Samples are unavailable right now. You can still upload a file</p>
-            )}
-          </div>
-        </div>
-      )}
 
       <ol className="steps">
         {STEPS.map(([title, text], i) => (
