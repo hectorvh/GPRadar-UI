@@ -902,6 +902,10 @@ export default function App() {
             exporting={exporting}
             onExport={(a) => setExportAnchor((x) => (x ? null : a))}
             onNewAnalysis={goHome}
+            // Re-run once the setup was edited (and the input can run again); else Setup opens the sheet.
+            edited={!!setupProps.rerun?.changed && !!source}
+            onSetup={() => setSheetOpen(true)}
+            onRerun={runFromBar}
           />
         )}
         {barKind === 'setup' && <ActionBar kind="setup" run={run} canRun={!!source} onRun={runFromBar} onSettings={() => setSheetOpen(true)} />}

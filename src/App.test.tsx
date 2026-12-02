@@ -212,3 +212,92 @@ describe('setup of a shown result', () => {
     expect([...document.querySelectorAll('aside button')].some((b) => b.textContent === 'Reset')).toBe(false)
   })
 })
+
+describe('phones: setup sheet from the action bar while a result is shown', () => {
+  /** Dialogs opened with showModal (the browser's focus trap) in this test. */
+  let modal: HTMLDialogElement[]
+
+  beforeEach(async () => {
+    // 390 px wide: useBreakpoint reads matchMedia, which jsdom does not have.
+    window.matchMedia = ((query: string) => {
+      const max = /max-width:\s*(\d+)px/.exec(query)
+      const min = /min-width:\s*(\d+)px/.exec(query)
+      const matches = (!max || 390 <= Number(max[1])) && (!min || 390 >= Number(min[1]))
+      return { media: query, matches, addEventListener: () => {}, removeEventListener: () => {} } as unknown as MediaQueryList
+    }) as typeof window.matchMedia
+    // jsdom does not scroll (phones scroll to the result when a run finishes).
+    Element.prototype.scrollIntoView = () => {}
+    window.scrollBy = () => {}
+    // jsdom has <dialog> without showModal() / close(): the attribute and the close event are enough here.
+    modal = []
+    HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
+      this.setAttribute('open', '')
+      modal.push(this)
+    }
+    HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
+      if (!this.hasAttribute('open')) return
+      this.removeAttribute('open')
+      this.dispatchEvent(new Event('close'))
+    }
+    act(() => root.unmount())
+    root = createRoot(host)
+    await act(async () => root.render(<App />))
+    for (let i = 0; i < 4; i++) await settle()
+    await pickSample()
+    await finishRun(0, RESOLVED)
+  })
+
+  afterEach(() => {
+    // @ts-expect-error: back to jsdom without matchMedia for the other tests
+    window.matchMedia = undefined
+  })
+
+  const sheet = () => document.querySelector<HTMLDialogElement>('dialog.sheet')!
+  const barButton = (label: string) =>
+    [...document.querySelectorAll<HTMLButtonElement>('.action-bar button')].find((b) => b.textContent === label)
+  async function tap(b: HTMLButtonElement) {
+    await act(async () => {
+      b.focus()
+      b.click()
+    })
+  }
+
+  it('Setup opens the sheet with the mode, the prefilled values and their sources', async () => {
+    expect(document.querySelector('aside[aria-label="Processing and metadata"]')).toBeNull() // no sidebar on phones
+    expect([...document.querySelectorAll('.action-bar button')].map((b) => b.textContent)).toEqual(['Setup', 'Export', 'New analysis'])
+    expect(sheet().open).toBe(false)
+    await tap(barButton('Setup')!)
+    expect(sheet().open).toBe(true)
+    expect(modal).toContain(sheet()) // opened modally: the browser traps focus in it
+    expect(sheet().querySelector('[aria-label="Processing mode"]')).not.toBeNull()
+    expect((sheet().querySelector('#m-frequency_mhz') as HTMLInputElement).value).toBe('400')
+    expect(badge('time_window_ns')).toBe('file')
+    expect([...sheet().querySelectorAll('button')].find((b) => b.textContent === 'Re-run with these values')?.disabled).toBe(true)
+  })
+
+  it('Escape closes the sheet and gives focus back to the Setup button', async () => {
+    const setup = barButton('Setup')!
+    await tap(setup)
+    const field = sheet().querySelector('#m-frequency_mhz') as HTMLInputElement
+    await act(async () => {
+      field.focus()
+      field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    })
+    expect(sheet().open).toBe(false)
+    expect(document.activeElement).toBe(setup)
+  })
+
+  it('an edited value turns Setup into Re-run, which runs with the edited metadata', async () => {
+    await tap(barButton('Setup')!)
+    await setFrequency('250')
+    await act(async () => void sheet().querySelector('button[aria-label="Close"]')!.dispatchEvent(new MouseEvent('click', { bubbles: true })))
+    expect(sheet().open).toBe(false)
+    expect(barButton('Setup')).toBeUndefined()
+    const rerunBar = barButton('Re-run')!
+    expect(rerunBar.className).toContain('primary')
+    await tap(rerunBar)
+    expect(runs).toHaveLength(2)
+    expect(runs[1].req).toMatchObject({ sampleId: 'u', metadata: { frequency_mhz: 250, velocity_m_ns: 0.12 } })
+    expect(sheet().open).toBe(false) // runs directly, without opening the sheet
+  })
+})

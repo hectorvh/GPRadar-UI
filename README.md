@@ -16,7 +16,7 @@
 
 **Live demo: <https://gpradar.hectorvh.com>**
 
-Web interface for **GPRadar**, a prototype that detects hyperbolas (buried
+Web interface for [GPRadar](https://github.com/hectorvh/GPRadar), a prototype that detects hyperbolas (buried
 pipes, cables, voids) in ground-penetrating radar B-scans with a YOLO model.
 
 ![GPRadar: New analysis in a project, step 1 in the main column and steps 2 and 3 on the right](docs/screenshot.png)

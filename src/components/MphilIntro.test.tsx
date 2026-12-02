@@ -45,7 +45,7 @@ describe('PrototypeBanner', () => {
     const doc = dom(renderToStaticMarkup(<PrototypeBanner />))
     const text = (doc.body.textContent ?? '').replace(/\s+/g, ' ')
     expect(text).toContain(
-      'Built by hectorvh for his application to the TU Dublin MPhil project “AGV with GPR Sensor Fusion to Detect Subsurface Anomalies”.',
+      'Built by hectorvh for his application to the TU Dublin MPhil project “AGV with GPR Sensor Fusion to Detect Subsurface Anomalies”',
     )
     expect(doc.querySelector('strong')?.textContent).toBe('“AGV with GPR Sensor Fusion to Detect Subsurface Anomalies”')
     const link = doc.querySelector(`a[href="${LINKS.github}"]`)

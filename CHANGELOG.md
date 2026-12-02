@@ -22,6 +22,8 @@
   metadata is saved as "<sample name> (edited)". Samples added to a project
   and analyses saved before are unchanged.
 - The setup panel stays open while a result is shown (it used to hide).
+- On phones the setup sheet opens from the action bar while a result is shown,
+  with Re-run.
 - The Raw / Processed switch is replaced by the stage tabs.
 - Metadata ranges match GPRadar-API (`app/axes.py`): frequency 10–3000 MHz,
   time window 1–5000 ns, trace spacing 0.001–5 m, velocity 0.01–0.3 m/ns
