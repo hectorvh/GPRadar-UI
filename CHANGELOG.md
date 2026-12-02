@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-## 1.2.1 (YYYY-MM-DD)
+## 1.2.1 (2026-12-03)
 
 ### Added
 - MPhil prototype banner at the top of the home screen, with the TU Dublin
