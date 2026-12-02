@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## 1.2.1 (2026-12-03)
+
+### Added
+- MPhil prototype banner at the top of the home screen, with the TU Dublin
+  logo (light and dark versions, one shown per theme).
+
+### Changed
+- Home title: "Detect buried objects in GPR scans".
+- Upload (step 1) and the sample cards moved above the example figure.
+
 ## 1.2.0 (2026-11-20)
 
 ### Added
