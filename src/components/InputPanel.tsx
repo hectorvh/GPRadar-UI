@@ -1,7 +1,7 @@
 import type { RunState } from '../hooks/useRun'
 import { duration, shortRev } from '../lib/format'
 import { runLabel } from '../lib/runLabel'
-import type { MetaStrings } from '../lib/metadata'
+import type { MetaStrings, ShownMeta } from '../lib/metadata'
 import { sourceKind, type Source } from '../lib/source'
 import type { InputKind, MetaField, Mode } from '../lib/types'
 import { MetadataForm } from './MetadataForm'
@@ -23,6 +23,15 @@ interface SetupProps {
   onRun: () => void
   canRun: boolean
   modelRevision: string | null
+  /** The shown result's metadata: prefilled values and their source badges. */
+  shownMeta: ShownMeta | null
+  /** Set while a result is shown: Run becomes "Re-run with these values", enabled once something changed. */
+  rerun?: {
+    /** Mode or a metadata value differs from the shown result. */
+    changed: boolean
+    /** Back to the shown result's mode and values. */
+    onReset: () => void
+  } | null
   /** Set in a project's New analysis: several B-scans, one setup for all. */
   batch?: {
     count: number
@@ -86,7 +95,7 @@ export function SetupFields(p: SetupProps) {
         values={p.meta}
         onChange={p.onMeta}
         errors={p.metaErrors}
-        resolved={result?.metadata ?? null}
+        shown={p.shownMeta}
       />
 
       {p.batch ? (
@@ -99,6 +108,31 @@ export function SetupFields(p: SetupProps) {
         >
           Run {p.batch.count || ''} B-scan{p.batch.count === 1 ? '' : 's'}
         </button>
+      ) : p.rerun ? (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <button
+            type="button"
+            className="btn primary"
+            style={{ minHeight: 44, fontSize: 15 }}
+            onClick={p.onRun}
+            disabled={!p.rerun.changed || !p.canRun || busy}
+            title={
+              !p.source
+                ? 'The uploaded file is not kept: upload it again to re-run'
+                : p.rerun.changed
+                  ? 'Run again with this mode and these values (Ctrl + Enter)'
+                  : 'Change the mode or a value to re-run'
+            }
+            aria-keyshortcuts="Control+Enter Meta+Enter"
+          >
+            Re-run with these values
+          </button>
+          {p.rerun.changed && (
+            <button type="button" className="linkbtn" style={{ alignSelf: 'flex-start' }} onClick={p.rerun.onReset}>
+              Reset
+            </button>
+          )}
+        </div>
       ) : (
         <button
           type="button"

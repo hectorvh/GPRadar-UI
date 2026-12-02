@@ -6,7 +6,7 @@ previewed at <https://v2.gpradar.hectorvh.com>; the live site runs the
 latest release from `main`.
 
 The detector model stays v1 and the app keeps talking to GPRadar-API with
-contract `api_version` 1.1 (`src/lib/types.ts`).
+contract `api_version` 2.0 (from UI 1.3.0).
 
 ## Scope
 
@@ -27,6 +27,7 @@ contract `api_version` 1.1 (`src/lib/types.ts`).
   - [ ] Supabase Postgres for projects and analyses
   - [ ] Supabase Storage for files
   - [ ] Row-level security
+- [ ] Analysis view from 1.3.0: merge `main` into `next` after 1.3.0 is released
 - [ ] **Preview, QA and release**
   - [ ] Preview at v2.gpradar.hectorvh.com: a second Netlify site that
         builds the `next` branch

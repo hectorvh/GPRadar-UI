@@ -1,6 +1,31 @@
 # Changelog
 
-## Unreleased
+## 1.3.0 (Unreleased)
+
+### Added
+- Stage tabs above the radargram, in pipeline order: *Input* (the image as
+  uploaded), *Preprocessing* (full pipeline only; shown disabled in detector
+  mode) and *Detections* (boxes, confidence slider and selection). Arrow keys,
+  Home and End move between them; *Detections* is shown after a run and when
+  an analysis opens.
+- Metadata in the right panel while a result is shown: prefilled with the
+  values the run used, each with its source (*file*, *you* or *default*).
+  Changing a value or the mode enables *Re-run with these values*; *Reset*
+  goes back to the result's values. A re-run sends the values the user set;
+  file and default values are resolved again by the API.
+- **+** in the Analyses heading of the side menu (*New analysis*), also in the
+  drawer.
+
+### Changed
+- Running a bundled sample no longer saves it as an analysis; the sample
+  stays highlighted in the side menu. A re-run with an edited mode or
+  metadata is saved as "<sample name> (edited)". Samples added to a project
+  and analyses saved before are unchanged.
+- The setup panel stays open while a result is shown (it used to hide).
+- The Raw / Processed switch is replaced by the stage tabs.
+- Metadata ranges match GPRadar-API (`app/axes.py`): frequency 10–3000 MHz,
+  time window 1–5000 ns, trace spacing 0.001–5 m, velocity 0.01–0.3 m/ns
+  (the UI used to accept values the API then rejected).
 
 ## 1.2.1 (YYYY-MM-DD)
 
