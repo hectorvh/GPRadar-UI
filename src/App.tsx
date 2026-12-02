@@ -21,7 +21,8 @@ import { SettingsDialog } from './components/SettingsDialog'
 import { StatusBanner } from './components/StatusBanner'
 import { TopBar } from './components/TopBar'
 import { UploadDrop } from './components/UploadDrop'
-import { Viewer, type View } from './components/Viewer'
+import type { Stage } from './components/StageTabs'
+import { Viewer } from './components/Viewer'
 import { useBackend, useSamples } from './hooks/useBackend'
 import { useBatch, type QueueItem } from './hooks/useBatch'
 import { useBreakpoint } from './hooks/useBreakpoint'
@@ -35,8 +36,8 @@ import { TABLET_PANEL_W } from './lib/breakpoints'
 import { detectionsToCsv, downloadBlob, exportFilename } from './lib/csv'
 import { THRESHOLD_DEFAULT, filterByThreshold } from './lib/detections'
 import { annotatedPng } from './lib/exportPng'
-import { analysesOf, newId, nextName, type Analysis, type Project } from './lib/library'
-import { EMPTY_META, parseMetadata, type MetaStrings } from './lib/metadata'
+import { analysesOf, editedSampleName, newId, nextName, singleRunOutcome, type Analysis, type Project, type RunSetup } from './lib/library'
+import { EMPTY_META, metaChanged, parseMetadata, shownMeta, userMeta, type MetaStrings, type ShownMeta } from './lib/metadata'
 import { projectZip } from './lib/projectZip'
 import { allowedMode } from './lib/settings'
 import { kindLabel, sourceKind, sourceTitle, type Source } from './lib/source'
@@ -75,10 +76,13 @@ export default function App() {
   const [preferredMode, setMode] = useState<Mode>('full')
   // A mode switched off in Settings is never used: fall back to the one that is on.
   const mode = allowedMode(preferredMode, settings)
-  const [view, setView] = useState<View>('processed')
+  /** Pipeline stage tab in the viewer; Detections after every run and when an analysis opens. */
+  const [stage, setStage] = useState<Stage>('detections')
   const [threshold, setThreshold] = useState(THRESHOLD_DEFAULT)
   const [meta, setMeta] = useState<MetaStrings>(EMPTY_META)
   const [metaOpen, setMetaOpen] = useState(true)
+  /** Mode and metadata of the result on screen: the form is prefilled from it, and edits are compared to it. */
+  const [shownSetup, setShownSetup] = useState<{ mode: Mode; meta: ShownMeta } | null>(null)
   const [sel, setSel] = useState<Selection | null>(null)
   const [fileError, setFileError] = useState<string | null>(null)
   const [checking, setChecking] = useState(false)
@@ -102,6 +106,10 @@ export default function App() {
   const [moveId, setMoveId] = useState<string | null>(null)
   const [rejected, setRejected] = useState<string[]>([])
   const fileToken = useRef(0)
+  /** Mode and metadata the latest single run was sent with. */
+  const lastSetup = useRef<RunSetup | null>(null)
+  /** Setup of the picked sample's first finished run: a later run with another setup is saved as "(edited)". */
+  const firstSampleSetup = useRef<RunSetup | null>(null)
   /** Phones and tablets: the side menu drawer. */
   const [drawerOpen, setDrawerOpen] = useState(false)
   /** Phones: the setup bottom sheet (steps 2 and 3). */
@@ -109,7 +117,9 @@ export default function App() {
   /** Phones: the Export menu of the bottom bar (anchored to its button). */
   const [exportAnchor, setExportAnchor] = useState<HTMLElement | null>(null)
 
-  const { values: metaValues, errors: metaErrors } = useMemo(() => parseMetadata(meta), [meta])
+  // Runs send what the user typed (see userMeta): file and default values of the shown result are
+  // resolved again by the API, so they are neither sent nor checked against the ranges.
+  const { values: metaValues, errors: metaErrors } = useMemo(() => parseMetadata(userMeta(meta, shownSetup?.meta ?? null)), [meta, shownSetup])
   const metaInvalid = Object.keys(metaErrors).length > 0
 
   const libOk = lib.state.status === 'ok' ? lib.state : null
@@ -127,10 +137,25 @@ export default function App() {
   const current = result && sel?.runId === result.run_id ? sel : null
   const selectedId = current ? current.id : topId
 
+  /** Prefill the setup from a result on screen: its mode and the metadata values it used, panel open. */
+  const showSetupOf = (r: RunResponse, m: Mode) => {
+    const sm = shownMeta(r.metadata)
+    setShownSetup({ mode: m, meta: sm })
+    setMeta(sm.strings)
+    setMetaOpen(true)
+  }
+
+  /** A new input: keep only the values the user typed, not the last result's file or default values. */
+  const forgetShown = () => {
+    setMeta(userMeta(meta, shownSetup?.meta ?? null))
+    setShownSetup(null)
+  }
+
   /** Back to an empty single-analysis state (Home when no project is open). */
   const clearAnalysis = () => {
     fileToken.current++
     run.reset()
+    forgetShown()
     setSource(null)
     setMode('full')
     setName(null)
@@ -155,8 +180,9 @@ export default function App() {
         return
       }
       setNotice(null)
-      setView('processed')
+      setStage('detections')
       const base = { mode: allowedMode(m, settings), metadata: metaValues }
+      lastSetup.current = base
       run.run(src.type === 'sample' ? { ...base, sampleId: src.sample.id } : { ...base, file: src.file }, sourceKind(src))
     },
     [metaInvalid, metaValues, run, settings],
@@ -164,6 +190,7 @@ export default function App() {
 
   const pickSample = (s: Sample) => {
     fileToken.current++
+    firstSampleSetup.current = null
     const src: Source = { type: 'sample', sample: s }
     setProjectViewId(null)
     setDraft(null)
@@ -174,6 +201,7 @@ export default function App() {
     setFileError(null)
     setChecking(false)
     startRun(src, s.default_mode)
+    forgetShown()
   }
 
   const pickFile = async (file: File) => {
@@ -188,6 +216,7 @@ export default function App() {
       return
     }
     run.reset()
+    forgetShown()
     setProjectViewId(null)
     setDraft(null)
     setAnalysisId(null)
@@ -218,17 +247,33 @@ export default function App() {
     }
   }
 
-  // A finished single run becomes an analysis (or updates the one it re-ran).
+  // A finished single run becomes an analysis (or updates the one it re-ran). A bundled
+  // sample is only shown, unless it is re-run with an edited mode or metadata.
   useEffect(() => {
     onRunDone.current = (r: RunResponse) => {
-      if (analysisId && lib.getAnalysis(analysisId)) {
-        lib.updateAnalysis(analysisId, { result: r, mode: r.mode, threshold })
+      showSetupOf(r, r.mode)
+      const sample = source?.type === 'sample' ? source.sample : null
+      const setup = lastSetup.current ?? { mode: r.mode, metadata: {} }
+      const outcome = singleRunOutcome({
+        analysisId: analysisId && lib.getAnalysis(analysisId) ? analysisId : null,
+        sampleId: sample?.id ?? null,
+        setup,
+        firstSampleSetup: firstSampleSetup.current,
+      })
+      if (outcome.kind === 'update') {
+        lib.updateAnalysis(outcome.id, { result: r, mode: r.mode, threshold })
+        return
+      }
+      if (outcome.kind === 'skip') {
+        firstSampleSetup.current ??= setup
         return
       }
       const label = source ? sourceTitle(source) : r.input.filename
-      const a = analysisFrom(r, label, source?.type === 'sample' ? source.sample.id : null, null, name ?? label)
+      const analysisName = outcome.editedSample && sample ? editedSampleName(sample.name) : (name ?? label)
+      const a = analysisFrom(r, label, sample?.id ?? null, null, analysisName)
       lib.saveAnalysis(a)
       setAnalysisId(a.id)
+      if (outcome.editedSample) setName(analysisName)
     }
     onBatchDone.current = (item: QueueItem, r: RunResponse) => {
       lib.saveAnalysis({ ...analysisFrom(r, item.label, item.sampleId ?? null, item.projectId, item.label), threshold: THRESHOLD_DEFAULT })
@@ -258,8 +303,9 @@ export default function App() {
     setAnalysisId(id)
     setName(a.name)
     setMode(a.mode)
+    showSetupOf(a.result, a.mode)
     setThreshold(a.threshold)
-    setView('processed')
+    setStage('detections')
     setFileError(null)
     setNotice(null)
     setRenamingTitle(false)
@@ -540,9 +586,9 @@ export default function App() {
   }, [run.status, phone])
 
   const home = !projectViewId && !draft && !source && !result && run.status === 'idle'
-  // Steps 2 and 3 (right panel) only while setting up or running an analysis: not in the
-  // project window and not once a result is on screen.
-  const showSetup = !viewedProject && !(result && !busy)
+  // Steps 2 and 3 (right panel): everywhere but the project window. With a result on screen
+  // they show the values the run used and offer "Re-run with these values".
+  const showSetup = !viewedProject
 
   const placeholder =
     run.status === 'queued'
@@ -583,7 +629,8 @@ export default function App() {
   const closeDrawer = () => setDrawerOpen(false)
   const leftNavProps = {
     samples,
-    activeSampleId: !projectViewId && !draft && source?.type === 'sample' ? source.sample.id : null,
+    // A sample run is not an analysis: the sample is what is highlighted (until an edited re-run is saved).
+    activeSampleId: !projectViewId && !draft && !analysisId && source?.type === 'sample' ? source.sample.id : null,
     onPickSample: (s: Sample) => {
       closeDrawer()
       pickSample(s)
@@ -639,7 +686,7 @@ export default function App() {
 
   // Phones: the bottom sheet holds steps 2 and 3; offered, like the desktop panel, only while
   // setting up or running an analysis (with an input chosen).
-  const sheetAvailable = phone && showSetup && (!!draft || !!source || busy)
+  const sheetAvailable = phone && showSetup && (!!draft || !!source || busy || !!result)
   const runFromBar = () => {
     if (metaInvalid) {
       setMetaOpen(true)
@@ -672,6 +719,17 @@ export default function App() {
     run,
     canRun: !!source && !metaInvalid,
     modelRevision: backend.health?.model.revision ?? null,
+    shownMeta: shownSetup?.meta ?? null,
+    rerun:
+      result && !busy && shownSetup
+        ? {
+            changed: mode !== shownSetup.mode || metaChanged(meta, shownSetup.meta),
+            onReset: () => {
+              setMeta(shownSetup.meta.strings)
+              setMode(shownSetup.mode)
+            },
+          }
+        : null,
   }
   const batchSetup = draft
     ? {
@@ -795,8 +853,8 @@ export default function App() {
                 <Viewer
                   result={result}
                   mode={mode}
-                  view={view}
-                  onView={setView}
+                  stage={stage}
+                  onStage={setStage}
                   threshold={threshold}
                   onThreshold={setThreshold}
                   shown={shown}

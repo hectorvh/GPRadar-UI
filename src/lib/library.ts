@@ -1,4 +1,4 @@
-import type { InputKind, Mode, RunResponse } from './types'
+import type { InputKind, MetaField, MetadataInput, Mode, RunResponse } from './types'
 
 /**
  * The user's library, kept in this browser (IndexedDB) until accounts exist.
@@ -28,6 +28,51 @@ export interface Project {
   updatedAt: number
   pinned: boolean
   archived: boolean
+}
+
+/** Mode and metadata a single run was sent with. */
+export interface RunSetup {
+  mode: Mode
+  metadata: MetadataInput
+}
+
+/** Same mode and the same metadata values (fields left blank count as absent). */
+export function sameSetup(a: RunSetup, b: RunSetup): boolean {
+  if (a.mode !== b.mode) return false
+  const keys = (m: MetadataInput) => (Object.keys(m) as MetaField[]).filter((k) => m[k] != null).sort()
+  const ka = keys(a.metadata)
+  const kb = keys(b.metadata)
+  return ka.length === kb.length && ka.every((k, i) => k === kb[i] && a.metadata[k] === b.metadata[k])
+}
+
+/** Name of the analysis saved when a bundled sample is re-run with an edited setup. */
+export function editedSampleName(sampleName: string): string {
+  return `${sampleName} (edited)`
+}
+
+export type RunOutcome = { kind: 'skip' } | { kind: 'save'; editedSample: boolean } | { kind: 'update'; id: string }
+
+/**
+ * What a finished single run (not a project batch) does to the library.
+ * - update: it re-ran a saved analysis, which gets the new result.
+ * - skip: a bundled sample run with the setup it was first run with. Shown, not saved:
+ *   samples are not analyses.
+ * - save: a new analysis. Every upload, and a sample re-run with an edited mode or
+ *   metadata (`editedSample`, named with editedSampleName).
+ */
+export function singleRunOutcome(run: {
+  /** The saved analysis on screen, if any. */
+  analysisId: string | null
+  /** Set when the input is a bundled sample. */
+  sampleId: string | null
+  setup: RunSetup
+  /** Setup of this sample's first finished run since it was picked; null before that. */
+  firstSampleSetup: RunSetup | null
+}): RunOutcome {
+  if (run.analysisId) return { kind: 'update', id: run.analysisId }
+  if (!run.sampleId) return { kind: 'save', editedSample: false }
+  if (run.firstSampleSetup && !sameSetup(run.setup, run.firstSampleSetup)) return { kind: 'save', editedSample: true }
+  return { kind: 'skip' }
 }
 
 /** Most analyses kept in the browser; the oldest unpinned independent ones go first. */

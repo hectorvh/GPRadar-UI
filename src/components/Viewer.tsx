@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useState } from 'react'
 import { useBreakpoint } from '../hooks/useBreakpoint'
 import { revealElement } from '../lib/scroll'
 import { THRESHOLD_MAX, THRESHOLD_MIN, THRESHOLD_STEP, parseThreshold, shownLabel } from '../lib/detections'
@@ -6,14 +6,14 @@ import { AXIS_LABEL, fixed } from '../lib/format'
 import type { Detection, Mode, RunResponse } from '../lib/types'
 import { Axes } from './Axes'
 import { BoxOverlay } from './BoxOverlay'
-
-export type View = 'raw' | 'processed'
+import { STAGE_TAB_ID, StageTabs, type Stage } from './StageTabs'
 
 interface Props {
   result: RunResponse | null
   mode: Mode
-  view: View
-  onView: (v: View) => void
+  /** Pipeline stage shown (tabs above the image). */
+  stage: Stage
+  onStage: (s: Stage) => void
   threshold: number
   onThreshold: (t: number) => void
   shown: Detection[]
@@ -37,19 +37,29 @@ const SCROLL_H = 'min(50dvh, 360px)'
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/
 const dataUrl = (b64: string | null | undefined) => (b64 && BASE64.test(b64) ? `data:image/png;base64,${b64}` : null)
 
+/** Stages with a tab in this phase; any other one is shown as Detections. */
+const SHOWN: Stage[] = ['input', 'preprocessing', 'detections']
+
+const ALT: Partial<Record<Stage, string>> = {
+  input: 'Input B-scan radargram as uploaded',
+  preprocessing: 'Preprocessed B-scan radargram',
+  detections: 'Processed B-scan radargram with detection boxes',
+}
+
 export function Viewer(p: Props) {
   const { result } = p
   const raw = dataUrl(result?.images.raw_png)
   const processed = dataUrl(result?.images.processed_png)
-  // Raw/Processed tabs when the API returned both images (full pipeline); else one "Input" tab.
-  const twoTabs = result ? !!raw : p.mode === 'full'
-  const view: View = twoTabs ? p.view : 'processed'
-  const src = view === 'raw' ? raw : processed
+  // Preprocessing only runs in full mode; in detector mode processed_png is the input image itself.
+  const mode = result?.mode ?? p.mode
+  const preprocessing = mode === 'full'
+  const stage: Stage = !SHOWN.includes(p.stage) || (p.stage === 'preprocessing' && !preprocessing) ? 'detections' : p.stage
+  const inputImage = raw ?? (mode === 'detector' ? processed : null)
+  const src = stage === 'input' ? inputImage : processed
+  const detections = stage === 'detections'
   const total = result?.detections.length ?? 0
   const w = result?.input.width_px ?? 2
   const h = result?.input.height_px ?? 1
-  const rawTab = useRef<HTMLButtonElement>(null)
-  const procTab = useRef<HTMLButtonElement>(null)
   const phone = useBreakpoint() === 'phone'
   const [fit, setFit] = useState(false)
   const wide = !!result && w / h > WIDE
@@ -58,14 +68,6 @@ export function Viewer(p: Props) {
   useEffect(() => {
     if (p.scrollToId != null) revealElement(document.getElementById(`det-box-${p.scrollToId}`))
   }, [p.scrollToId])
-
-  const onTabKey = (e: KeyboardEvent) => {
-    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
-    e.preventDefault()
-    const next: View = view === 'raw' ? 'processed' : 'raw'
-    p.onView(next)
-    ;(next === 'raw' ? rawTab : procTab).current?.focus()
-  }
 
   const axes = result?.axes
   const velocity = result?.metadata.velocity_m_ns
@@ -120,43 +122,8 @@ export function Viewer(p: Props) {
           borderBottom: '1px solid var(--border)',
         }}
       >
-        <div role="tablist" aria-label="View" style={{ display: 'flex', gap: 4 }} onKeyDown={twoTabs ? onTabKey : undefined}>
-          {twoTabs ? (
-            <>
-              <button
-                ref={rawTab}
-                id="tab-raw"
-                role="tab"
-                type="button"
-                className={'tab' + (view === 'raw' ? ' on' : '')}
-                aria-selected={view === 'raw'}
-                aria-controls="radargram"
-                tabIndex={view === 'raw' ? 0 : -1}
-                onClick={() => p.onView('raw')}
-              >
-                Raw
-              </button>
-              <button
-                ref={procTab}
-                id="tab-processed"
-                role="tab"
-                type="button"
-                className={'tab' + (view === 'processed' ? ' on' : '')}
-                aria-selected={view === 'processed'}
-                aria-controls="radargram"
-                tabIndex={view === 'processed' ? 0 : -1}
-                onClick={() => p.onView('processed')}
-              >
-                Processed
-              </button>
-            </>
-          ) : (
-            <button id="tab-processed" role="tab" type="button" className="tab on" aria-selected="true" aria-controls="radargram">
-              Input
-            </button>
-          )}
-        </div>
-        {!phone && (
+        <StageTabs stage={stage} onStage={p.onStage} preprocessing={preprocessing} controls="radargram" />
+        {!phone && detections && (
           <div className="viewer-tools" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
             {label}
             {slider}
@@ -169,7 +136,7 @@ export function Viewer(p: Props) {
       <figure
         id="radargram"
         role="tabpanel"
-        aria-labelledby={view === 'raw' ? 'tab-raw' : 'tab-processed'}
+        aria-labelledby={STAGE_TAB_ID + stage}
         className="radargram"
         style={{ margin: 0, padding: phone ? (scrollWide ? '8px 8px 8px' : '8px 36px 8px') : '16px 56px 40px 56px', position: 'relative' }}
       >
@@ -180,13 +147,13 @@ export function Viewer(p: Props) {
                 <img
                   className="radargram-img"
                   src={src}
-                  alt={`${view === 'raw' ? 'Raw' : 'Processed'} B-scan radargram, ${w} × ${h} px`}
+                  alt={`${ALT[stage]}, ${w} × ${h} px`}
                   draggable={false}
                 />
               ) : (
                 <div className="placeholder" role="status" style={{ flexDirection: 'column', gap: 12 }}>
                   {p.busy && <span className="spin" aria-hidden="true" style={{ width: 22, height: 22, color: 'var(--accent)' }} />}
-                  <span>{p.placeholder}</span>
+                  <span>{result ? 'The input image was not returned for this run' : p.placeholder}</span>
                   {p.onRun && (
                     <button type="button" className="btn primary" onClick={p.onRun} disabled={!p.canRun}>
                       Run detection
@@ -195,7 +162,7 @@ export function Viewer(p: Props) {
                 </div>
               )}
             </div>
-            {result && <BoxOverlay detections={p.shown} selectedId={p.selectedId} onSelect={p.onSelect} />}
+            {result && detections && <BoxOverlay detections={p.shown} selectedId={p.selectedId} onSelect={p.onSelect} />}
             {axes && <Axes axes={axes} compact={phone} />}
           </div>
         </div>
@@ -231,11 +198,11 @@ export function Viewer(p: Props) {
           )}
         </figcaption>
       </figure>
-      {phone && (
+      {phone && (detections || wide) && (
         <div className="viewer-tools-phone">
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            {label}
-            {value}
+            {detections && label}
+            {detections && value}
             {wide && (
               <button
                 type="button"
@@ -249,8 +216,8 @@ export function Viewer(p: Props) {
               </button>
             )}
           </div>
-          {slider}
-          <div>{chip}</div>
+          {detections && slider}
+          {detections && <div>{chip}</div>}
         </div>
       )}
     </section>

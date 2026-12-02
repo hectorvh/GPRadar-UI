@@ -91,6 +91,15 @@ a.btn:hover { color: var(--text); }
   border-bottom: 2px solid transparent; background: transparent; color: var(--muted); cursor: pointer;
 }
 .tab.on { color: var(--text); border-bottom-color: var(--accent); }
+/* pipeline stage tabs above the radargram: scroll sideways when they do not fit (phones) */
+.stage-tabs {
+  display: flex; gap: 4px; flex: 0 1 auto; min-width: 0; max-width: 100%; overflow-x: auto;
+  scrollbar-width: thin; scrollbar-color: var(--border) transparent;
+}
+.stage-tabs .tab { flex: none; white-space: nowrap; }
+/* inside the scroller the focus ring is drawn inside the tab, so it is not cut off */
+.stage-tabs .tab:focus-visible { outline-offset: -2px; }
+.tab[aria-disabled="true"] { opacity: .5; cursor: not-allowed; }
 
 /* form fields */
 .field { display: flex; flex-direction: column; gap: 4px; }
