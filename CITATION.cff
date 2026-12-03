@@ -13,7 +13,7 @@ authors:
 repository-code: "https://github.com/hectorvh/GPRadar-UI"
 url: "https://gpradar.hectorvh.com"
 version: 1.2.1
-date-released: YYYY-MM-DD
+date-released: 2026-12-03
 license: MIT
 keywords:
   - "ground-penetrating radar"

@@ -29,7 +29,7 @@
   time window 1–5000 ns, trace spacing 0.001–5 m, velocity 0.01–0.3 m/ns
   (the UI used to accept values the API then rejected).
 
-## 1.2.1 (YYYY-MM-DD)
+## 1.2.1 (2026-12-03)
 
 ### Added
 - MPhil prototype banner at the top of the home screen, with the TU Dublin
