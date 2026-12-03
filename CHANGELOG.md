@@ -15,8 +15,12 @@
   file and default values are resolved again by the API.
 - **+** in the Analyses heading of the side menu (*New analysis*), also in the
   drawer.
-- *Full screen* button (two diagonal arrows) in the top bar, right of the theme switch (hidden
-  where the browser has no Fullscreen API, e.g. Safari on iPhone).
+- *Full screen* button (two diagonal arrows) in the top bar, right of the
+  theme switch, while a result is on screen. Full screen shows only the
+  central view: the stage tabs and the active tab's viewer, without the side
+  menu, the setup panel and the top bar. *Exit full screen* (top right) or
+  Esc leaves it, with the panels as they were. Hidden where the browser
+  cannot put an element in full screen (e.g. Safari on iPhone).
 - Two run steps in the full pipeline: *Run processing* shows the Input and
   Preprocessing tabs; *Run detection* is enabled after it and shows the
   Detections tab and the table. In the full pipeline the detections come with
@@ -52,10 +56,11 @@
   window is missing, or when no detection above the threshold has a circle.
 - Step checkboxes under the processing mode: Time zero, Dewow, Background
   removal, Band-pass, and Gain (AGC or SEC; SEC asks for attenuation, max
-  gain and power). On by default. A choice other than the server default is
-  sent to API 2.0. On 1.1 the list is disabled ("step choice needs API
-  2.0"). In detector mode it is disabled ("switch to Full to choose
-  steps"). Time zero is off for an image.
+  gain and power). They live in the right panel only (phones: the setup
+  sheet), not under the stage tabs. On by default. A choice other than the
+  server default is sent to API 2.0. On 1.1 the list is disabled ("step
+  choice needs API 2.0"). In detector mode it is disabled ("switch to Full
+  to choose steps"). Time zero is off for an image.
 - *Migrate after detection*, on by default, under the steps. Leaving it on
   omits the field, so the server default and a stored sample still match;
   turning it off sends `migrate=false`. Hidden for a project batch. Disabled
@@ -97,6 +102,9 @@
 - On phones the setup sheet opens from the action bar while a result is shown,
   with Re-run.
 - The Raw / Processed switch is replaced by the stage tabs.
+- Run notes appear below the radargram and the detections table instead of
+  above them.
+- The right panel toggle is also on the home screen.
 - Metadata ranges match GPRadar-API (`app/axes.py`): frequency 10–3000 MHz,
   time window 1–5000 ns, trace spacing 0.001–5 m, velocity 0.01–0.3 m/ns
   (the UI used to accept values the API then rejected).

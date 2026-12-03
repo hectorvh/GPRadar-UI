@@ -1,6 +1,4 @@
 import { createContext, useContext, useRef, type KeyboardEvent, type ReactNode } from 'react'
-import { useBreakpoint } from '../hooks/useBreakpoint'
-import { StepsSlot } from './StepChecklist'
 
 /**
  * Pipeline stages of a run, in tab order: Input, Preprocessing, Detections,
@@ -99,7 +97,6 @@ export function StageTabs({
   controls,
 }: Props) {
   const refs = useRef(new Map<Stage, HTMLButtonElement>())
-  const phone = useBreakpoint() === 'phone'
   const pipeTab = useContext(PipeTabContext)
   const pipesOn = pipes ?? pipeTab.enabled
   const pipesTitle = pipesReason ?? pipeTab.reason
@@ -133,7 +130,8 @@ export function StageTabs({
     go(next)
   }
 
-  const tabs = (
+  // The processing steps are edited in the right panel (phones: the setup sheet), not under the tabs.
+  return (
     <div role="tablist" aria-label="Pipeline stage" className="stage-tabs" onKeyDown={onKeyDown}>
       {TABS.map(({ stage: s, label }) => {
         const on = s === stage
@@ -162,24 +160,6 @@ export function StageTabs({
           </button>
         )
       })}
-    </div>
-  )
-
-  // On the Preprocessing tab the checklist sits under the tabs, still above the
-  // radargram. The wrapper stays mounted so moving onto the tab does not rebuild
-  // the tab buttons (and drop the keyboard focus). Phones edit the same choice
-  // in the bottom sheet instead.
-  const showSteps = !phone && stage === 'preprocessing'
-  return (
-    <div
-      style={
-        showSteps
-          ? { display: 'flex', flexDirection: 'column', gap: 8, flex: '1 1 280px', minWidth: 0, alignSelf: 'flex-start' }
-          : { display: 'contents' }
-      }
-    >
-      {tabs}
-      {showSteps && <StepsSlot collapsible />}
     </div>
   )
 }

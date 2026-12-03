@@ -2,7 +2,9 @@
 import { act, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { DEFAULT_STEP_CHOICE } from '../lib/types'
 import { STAGE_TAB_ID, StageTabs, type Stage } from './StageTabs'
+import { StepsProvider } from './StepChecklist'
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean
@@ -151,5 +153,21 @@ describe('StageTabs', () => {
     expect(selected()).toEqual(['Detections'])
     press('ArrowLeft')
     expect(selected()).toEqual(['Input'])
+  })
+})
+
+describe('processing steps', () => {
+  it('shows no checklist under the tabs on Preprocessing (the steps live in the right panel)', () => {
+    const control = { choice: DEFAULT_STEP_CHOICE, onChange: () => {}, kind: 'gprmax' as const, mode: 'full' as const, supportsSteps: true, processing: null }
+    act(() =>
+      root.render(
+        <StepsProvider value={control}>
+          <Harness first="preprocessing" preprocessing />
+        </StepsProvider>,
+      ),
+    )
+    expect(host.querySelector('#' + STAGE_TAB_ID + 'preprocessing')?.getAttribute('aria-selected')).toBe('true')
+    expect(host.querySelector('[aria-label="Processing steps"]')).toBeNull()
+    expect(host.querySelectorAll('input[type="checkbox"]')).toHaveLength(0)
   })
 })

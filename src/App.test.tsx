@@ -335,6 +335,12 @@ describe('phones: setup sheet from the action bar while a result is shown', () =
     window.matchMedia = undefined
   })
 
+  it('has no right panel toggle on Home (no right panel on phones)', () => {
+    expect(document.querySelector('button[aria-label="Hide setup panel"], button[aria-label="Show setup panel"]')).toBeNull()
+    expect(document.querySelector('aside[aria-label="About GPRadar"]')).toBeNull()
+    expect(document.querySelector('main .home-intro')).not.toBeNull()
+  })
+
   const sheet = () => document.querySelector<HTMLDialogElement>('dialog.sheet')!
   const barButton = (label: string) =>
     [...document.querySelectorAll<HTMLButtonElement>('.action-bar button')].find((b) => b.textContent === label)
@@ -600,6 +606,15 @@ describe('stored sample results (API 2.1)', () => {
     await settle()
     await settle()
   }
+
+  it('Preprocessing shows no checklist under the tabs; the steps stay in the right panel', async () => {
+    await showStored()
+    await act(async () => tab('Preprocessing')!.click())
+    expect(tab('Preprocessing')?.getAttribute('aria-selected')).toBe('true')
+    expect(document.querySelector('#viewer [aria-label="Processing steps"]')).toBeNull()
+    expect(document.querySelector('.central-view [aria-label="Processing steps"]')).toBeNull()
+    expect(document.querySelector('aside [aria-label="Processing steps"]')).not.toBeNull()
+  })
 
   it('the annotated PNG is the tab on screen', async () => {
     await showStored()
@@ -928,13 +943,222 @@ describe('processing steps (API 2.0)', () => {
     expect(ticked.every((b) => b.checked && !b.disabled)).toBe(true)
   })
 
-  it('keeps the Preprocessing tab and the sidebar on the same choice', async () => {
+  it('after Run processing (Preprocessing tab) the steps are only in the right panel', async () => {
     await chooseSample('400 MHz')
     await act(async () => panelButton('1 · Run processing')!.click())
     await finishRun(0, runResult20('sim.out'))
+    expect(document.querySelector('#stage-tab-preprocessing')?.getAttribute('aria-selected')).toBe('true')
     const dewow = [...document.querySelectorAll<HTMLInputElement>('input[aria-label="Dewow"]')]
-    expect(dewow).toHaveLength(2)
+    expect(dewow).toHaveLength(1)
+    expect(dewow[0].closest('aside')).not.toBeNull()
     await act(async () => dewow[0].click())
-    expect(dewow.every((b) => !b.checked)).toBe(true)
+    expect(dewow[0].checked).toBe(false)
+  })
+})
+
+describe('full screen: only the central view', () => {
+  let fsElement: Element | null = null
+  /** The elements full screen was asked for (the mock's `this`). */
+  const targets: Element[] = []
+  const request = vi.fn(function (this: Element) {
+    targets.push(this)
+    fsElement = targets[targets.length - 1]
+    document.dispatchEvent(new Event('fullscreenchange'))
+    return Promise.resolve()
+  })
+  const pageRequest = vi.fn(() => Promise.resolve())
+  const exit = vi.fn(() => {
+    fsElement = null
+    document.dispatchEvent(new Event('fullscreenchange'))
+    return Promise.resolve()
+  })
+
+  beforeEach(async () => {
+    fsElement = null
+    targets.length = 0
+    request.mockClear()
+    pageRequest.mockClear()
+    exit.mockClear()
+    Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, value: true })
+    Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => fsElement })
+    HTMLElement.prototype.requestFullscreen = request
+    document.documentElement.requestFullscreen = pageRequest
+    document.exitFullscreen = exit
+    act(() => root.unmount())
+    root = createRoot(host)
+    await act(async () => root.render(<App />))
+    for (let i = 0; i < 4; i++) await settle()
+  })
+
+  afterEach(() => {
+    delete (HTMLElement.prototype as Partial<HTMLElement>).requestFullscreen
+    delete (document.documentElement as Partial<HTMLElement>).requestFullscreen
+    delete (document as unknown as Record<string, unknown>).fullscreenEnabled
+    delete (document as unknown as Record<string, unknown>).fullscreenElement
+  })
+
+  const button = (label: string) => document.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)
+  /** What the panels look like: side menu shown or hidden, setup panel shown or hidden. */
+  const panels = () => ({ left: !!button('Hide side menu'), leftShow: !!button('Show side menu'), right: !!button('Hide setup panel') })
+  const showResult = async () => {
+    await chooseSample('Stored pipe')
+    await settle()
+    await settle()
+  }
+
+  it('has no Full screen button until a view is on screen', async () => {
+    expect(button('Full screen')).toBeNull()
+    await showResult()
+    expect(button('Full screen')).not.toBeNull()
+  })
+
+  it('asks for full screen on the central view, not the whole page; the exit button restores the panels', async () => {
+    await showResult()
+    // hide the side menu first: it must come back hidden, the setup panel shown
+    await act(async () => button('Hide side menu')!.click())
+    const before = panels()
+    expect(before).toEqual({ left: false, leftShow: true, right: true })
+
+    await act(async () => button('Full screen')!.click())
+    expect(request).toHaveBeenCalledOnce()
+    const target = targets[0] as HTMLElement
+    expect(target.classList.contains('central-view')).toBe(true)
+    expect(target.querySelector('[role="tablist"]')).not.toBeNull()
+    expect(target.querySelector('#viewer')).not.toBeNull()
+    expect(target.querySelector('aside, nav, header')).toBeNull()
+    expect(pageRequest).not.toHaveBeenCalled()
+
+    const exitButton = target.querySelector<HTMLButtonElement>('button[aria-label="Exit full screen"]')
+    expect(exitButton).not.toBeNull()
+    // the stage tabs still work inside
+    await act(async () => [...target.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((t) => t.textContent === 'Depth')!.click())
+    expect(target.querySelector('#stage-tab-depth')?.getAttribute('aria-selected')).toBe('true')
+
+    await act(async () => exitButton!.click())
+    expect(exit).toHaveBeenCalledOnce()
+    expect(button('Exit full screen')).toBeNull()
+    expect(panels()).toEqual(before)
+  })
+
+  it('Esc (the browser leaves full screen: fullscreenchange) restores the layout too, and fires a resize', async () => {
+    await showResult()
+    const before = panels()
+    await act(async () => button('Full screen')!.click())
+    expect(button('Exit full screen')).not.toBeNull()
+    const resized = vi.fn()
+    window.addEventListener('resize', resized)
+    await act(async () => {
+      fsElement = null
+      document.dispatchEvent(new Event('fullscreenchange'))
+    })
+    window.removeEventListener('resize', resized)
+    expect(resized).toHaveBeenCalled()
+    expect(button('Exit full screen')).toBeNull()
+    expect(panels()).toEqual(before)
+  })
+})
+
+describe('run notes at the end of the results', () => {
+  const tab = (name: string) => [...document.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((t) => t.textContent === name)
+  const NOTES = [
+    'time_window_ns: the value sent (40) replaced the file\'s (47.1)',
+    'Depth uses a constant velocity and is approximate.',
+    'Migration assumes one constant velocity and zero Tx-Rx offset.',
+    // the old SEC sentence: never shown, even when the API still sends it
+    'The detector was trained on AGC-style images; SEC was validated on few scenes.',
+  ]
+  const notes = () => document.querySelector<HTMLElement>('.result-notes')
+  /** True when `b` comes after `a` in the page. */
+  const after = (a: Element | null, b: Element | null) => !!a && !!b && !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
+
+  afterEach(() => {
+    apiVersion = '1.1.1'
+  })
+
+  it('come after the detections table, not in the banner above the viewer, without the SEC sentence', async () => {
+    await pickSample()
+    await finishRun(0, { ...runResult('utility.png'), warnings: NOTES })
+    const table = document.querySelector('section[aria-label="Detections"]')
+    expect(table).not.toBeNull()
+    expect(notes()?.getAttribute('role')).toBe('status')
+    expect(after(table, notes())).toBe(true)
+    expect(after(document.getElementById('viewer'), notes())).toBe(true)
+    expect([...notes()!.querySelectorAll('li')].map((li) => li.textContent)).toEqual(NOTES.slice(0, 3))
+    // nothing of the notes above the viewer
+    expect(document.querySelectorAll('main li')).toHaveLength(3)
+    expect(document.body.textContent).not.toContain('AGC-style')
+  })
+
+  it('come right under the viewer after Run processing (no table yet), then after the pipe table on Pipe location', async () => {
+    apiVersion = '2.0.0'
+    act(() => root.unmount())
+    root = createRoot(host)
+    await act(async () => root.render(<App />))
+    for (let i = 0; i < 4; i++) await settle()
+
+    await chooseSample('400 MHz')
+    await act(async () => panelButton('1 · Run processing')!.click())
+    await finishRun(0, { ...runResult20('sim.out'), warnings: NOTES })
+    expect(document.querySelector('main table')).toBeNull()
+    const central = document.querySelector('.central-view')
+    expect(central?.nextElementSibling).toBe(notes())
+
+    await act(async () => panelButton('2 · Run detection')!.click())
+    await act(async () => tab('Pipe location')!.click())
+    const pipes = document.querySelector('section[aria-label="Pipe location"]')
+    expect(pipes).not.toBeNull()
+    expect(pipes?.nextElementSibling).toBe(notes())
+  })
+
+  it('a notice that needs attention stays at the top, before the viewer and the notes', async () => {
+    await pickSample()
+    await finishRun(0, { ...runResult('utility.png'), warnings: NOTES })
+    // the PNG export fails in jsdom (no canvas): its notice is an alert in the top banner
+    const png = [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'Annotated PNG')!
+    await act(async () => png.click())
+    await settle()
+    const alert = [...document.querySelectorAll('main [role="alert"]')].find((a) => a.textContent?.includes('annotated PNG'))
+    expect(alert).toBeDefined()
+    expect(after(alert!, document.getElementById('viewer'))).toBe(true)
+    expect(after(alert!, notes())).toBe(true)
+  })
+})
+
+describe('Home: the right panel toggle', () => {
+  const toggle = (label: 'Hide setup panel' | 'Show setup panel') => document.querySelector<HTMLButtonElement>(`header button[aria-label="${label}"]`)
+  const homePanel = () => document.querySelector('aside[aria-label="About GPRadar"]')
+  const setupPanel = () => document.querySelector('aside[aria-label="Processing and metadata"]')
+  /** The intro and the steps, in the main column (not in the panel). */
+  const infoInMain = () => !!document.querySelector('main .home-intro') && !!document.querySelector('main ol.steps')
+
+  it('is on Home (desktop); hiding the panel moves the intro and steps into the main column, showing it moves them back', async () => {
+    expect(homePanel()).not.toBeNull()
+    expect(homePanel()?.querySelector('.home-intro')).not.toBeNull()
+    expect(infoInMain()).toBe(false)
+
+    await act(async () => toggle('Hide setup panel')!.click())
+    expect(homePanel()).toBeNull()
+    expect(infoInMain()).toBe(true)
+
+    await act(async () => toggle('Show setup panel')!.click())
+    expect(homePanel()).not.toBeNull()
+    expect(infoInMain()).toBe(false)
+  })
+
+  it('the choice carries over to an analysis and back to Home', async () => {
+    await act(async () => toggle('Hide setup panel')!.click())
+    await chooseSample('Utility')
+    expect(setupPanel()).toBeNull()
+    expect(toggle('Show setup panel')).not.toBeNull()
+
+    await act(async () => document.querySelector<HTMLButtonElement>('button[aria-label="GPRadar home"]')!.click())
+    expect(document.querySelector('main .sample-card')).not.toBeNull() // back on Home
+    expect(homePanel()).toBeNull()
+    expect(infoInMain()).toBe(true)
+
+    await act(async () => toggle('Show setup panel')!.click())
+    expect(homePanel()).not.toBeNull()
+    await chooseSample('Utility')
+    expect(setupPanel()).not.toBeNull()
   })
 })

@@ -1,8 +1,7 @@
 import type { Theme } from '../hooks/useTheme'
 import type { Breakpoint } from '../lib/breakpoints'
 import { EditableTitle } from './EditableTitle'
-import { useFullscreen } from '../hooks/useFullscreen'
-import { ChevronIcon, ExitFullscreenIcon, FullscreenIcon, InfoIcon, LogoIcon, MenuIcon, MoonIcon, PanelLeftIcon, PanelRightIcon, SunIcon } from './icons'
+import { ChevronIcon, FullscreenIcon, InfoIcon, LogoIcon, MenuIcon, MoonIcon, PanelLeftIcon, PanelRightIcon, SunIcon } from './icons'
 
 interface Props {
   /** Phone and tablet: menu (drawer), title, info and theme (tablet: plus the setup panel toggle). Desktop: as before. */
@@ -34,6 +33,11 @@ interface Props {
   onToggleRight: () => void
   /** Phones and tablets: opens the side-menu drawer. */
   onOpenDrawer: () => void
+  /**
+   * Puts the central view (stage tabs and viewer) in full screen. Null: no button (no view
+   * on screen, or no Fullscreen API for elements). The top bar is hidden while it is on.
+   */
+  onFullscreen?: (() => void) | null
 }
 
 export function TopBar({
@@ -58,6 +62,7 @@ export function TopBar({
   onToggleLeft,
   onToggleRight,
   onOpenDrawer,
+  onFullscreen = null,
 }: Props) {
   const dark = theme === 'dark'
   const phone = layout === 'phone'
@@ -115,17 +120,9 @@ export function TopBar({
     </button>
   )
 
-  const fs = useFullscreen()
-  const fullscreenButton = fs.supported && (
-    <button
-      type="button"
-      className="btn ghost icon"
-      aria-pressed={fs.on}
-      aria-label={fs.on ? 'Exit full screen' : 'Full screen'}
-      title={fs.on ? 'Exit full screen (Esc)' : 'Full screen'}
-      onClick={fs.toggle}
-    >
-      {fs.on ? <ExitFullscreenIcon /> : <FullscreenIcon />}
+  const fullscreenButton = onFullscreen && (
+    <button type="button" className="btn ghost icon" aria-label="Full screen" title="Full screen (Esc to leave)" onClick={onFullscreen}>
+      <FullscreenIcon />
     </button>
   )
 

@@ -12,7 +12,7 @@ import { EmptyState } from './components/EmptyState'
 import { RunButtons } from './components/RunButtons'
 import { HomePanel } from './components/HomePanel'
 import { PrototypeBanner } from './components/MphilIntro'
-import { AnalysisIcon, ArchiveIcon, DownloadIcon, MoveIcon, PencilIcon, PinIcon, ShareIcon, TrashIcon } from './components/icons'
+import { AnalysisIcon, ArchiveIcon, DownloadIcon, ExitFullscreenIcon, MoveIcon, PencilIcon, PinIcon, ShareIcon, TrashIcon } from './components/icons'
 import { InfoDialog } from './components/InfoDialog'
 import { InputPanel, SetupFields } from './components/InputPanel'
 import { ItemMenu, type MenuItem } from './components/ItemMenu'
@@ -23,6 +23,7 @@ import { NewAnalysisView, type DraftItem } from './components/NewAnalysisView'
 import { ProjectView } from './components/ProjectView'
 import { ResizeHandle } from './components/ResizeHandle'
 import { SettingsDialog } from './components/SettingsDialog'
+import { ResultNotes } from './components/ResultNotes'
 import { StatusBanner } from './components/StatusBanner'
 import { TopBar } from './components/TopBar'
 import { UploadDrop } from './components/UploadDrop'
@@ -34,6 +35,7 @@ import { Viewer } from './components/Viewer'
 import { useBackend, useSamples } from './hooks/useBackend'
 import { processingFields, sampleResult } from './lib/api'
 import { useBatch, type QueueItem } from './hooks/useBatch'
+import { useFullscreen } from './hooks/useFullscreen'
 import { useBreakpoint } from './hooks/useBreakpoint'
 import { useLibrary } from './hooks/useLibrary'
 import { usePanels } from './hooks/usePanels'
@@ -161,6 +163,9 @@ export default function App() {
   const [sheetOpen, setSheetOpen] = useState(false)
   /** Phones: the Export menu of the bottom bar (anchored to its button). */
   const [exportAnchor, setExportAnchor] = useState<HTMLElement | null>(null)
+  /** The central view (stage tabs and the active tab's viewer): what Full screen shows. */
+  const centralRef = useRef<HTMLDivElement>(null)
+  const fullscreen = useFullscreen(centralRef)
 
   // Runs send what the user typed (see userMeta): file and default values of the shown result are
   // resolved again by the API, so they are neither sent nor checked against the ranges.
@@ -990,6 +995,17 @@ export default function App() {
   const deletingCount = deleting?.kind === 'project' && deleting.item && libOk ? analysesOf(libOk.analyses, deleting.item.id).length : 0
 
   const showPipes = stage === 'pipes' && pipeReason == null && !!result
+  // Full screen holds only the central view, so menus anchored outside it (the export menu,
+  // an item menu) would stay behind it: close them first. The panels keep their state.
+  const centralShown = !projectViewId && !draft && !home && (busy || !!result || storedLoading)
+  const enterFullscreen =
+    fullscreen.supported && centralShown
+      ? () => {
+          setExportAnchor(null)
+          setMenu(null)
+          fullscreen.enter()
+        }
+      : null
   const pipeVelocity = result?.axes.depth?.velocity_m_ns ?? null
 
   return (
@@ -1029,9 +1045,12 @@ export default function App() {
           onToggleTheme={toggleTheme}
           leftOpen={panels.leftOpen}
           rightOpen={panels.rightOpen}
-          rightAvailable={showSetup}
+          // The setup panel, or on Home the About panel: one toggle and one rightOpen for both,
+          // so the choice carries over. Phones have no right panel (the top bar hides the toggle).
+          rightAvailable={showSetup || home}
           onToggleLeft={panels.toggleLeft}
           onToggleRight={panels.toggleRight}
+          onFullscreen={enterFullscreen}
         />
         <div className="scroll main-scroll">
           <div className="main-inner">
@@ -1040,7 +1059,6 @@ export default function App() {
               slow={backend.slow}
               onRetryBackend={backend.retry}
               run={run}
-              warnings={result?.warnings ?? []}
               notice={notice}
             />
             {viewedProject ? (
@@ -1085,7 +1103,7 @@ export default function App() {
                 samples={shownSamples}
                 onPickSample={pickSample}
                 onFile={pickFile}
-                infoInPanel={!phone}
+                infoInPanel={!phone && panels.rightOpen}
                 waking={backend.status === 'waking'}
               />
             ) : (
@@ -1109,38 +1127,45 @@ export default function App() {
                 )}
                 {(busy || result || storedLoading) && (
                   <>
-                    {showPipes && result ? (
-                      <PipeLocation
-                        result={result}
-                        stage={stage}
-                        onStage={setStage}
-                        preprocessing={(result.mode ?? mode) === 'full'}
-                        detected={detected}
-                        depth={!!result.axes.depth}
-                        shown={shown}
-                        selectedId={selectedId}
-                        scrollToId={current?.from === 'row' ? current.id : null}
-                        onSelect={select('box')}
-                      />
-                    ) : (
-                      <Viewer
-                        result={result}
-                        mode={mode}
-                        stage={stage}
-                        onStage={setStage}
-                        threshold={threshold}
-                        onThreshold={setThreshold}
-                        shown={shown}
-                        selectedId={selectedId}
-                        scrollToId={current?.from === 'row' ? current.id : null}
-                        onSelect={select('box')}
-                        placeholder={placeholder}
-                        busy={busy || storedLoading}
-                        onRun={null}
-                        canRun={canRun}
-                        detected={detected}
-                      />
-                    )}
+                    <div ref={centralRef} className={'central-view' + (fullscreen.on ? ' fs' : '')}>
+                      {fullscreen.on && (
+                        <button type="button" className="btn ghost icon fs-exit" aria-label="Exit full screen" title="Exit full screen (Esc)" onClick={fullscreen.exit}>
+                          <ExitFullscreenIcon />
+                        </button>
+                      )}
+                      {showPipes && result ? (
+                        <PipeLocation
+                          result={result}
+                          stage={stage}
+                          onStage={setStage}
+                          preprocessing={(result.mode ?? mode) === 'full'}
+                          detected={detected}
+                          depth={!!result.axes.depth}
+                          shown={shown}
+                          selectedId={selectedId}
+                          scrollToId={current?.from === 'row' ? current.id : null}
+                          onSelect={select('box')}
+                        />
+                      ) : (
+                        <Viewer
+                          result={result}
+                          mode={mode}
+                          stage={stage}
+                          onStage={setStage}
+                          threshold={threshold}
+                          onThreshold={setThreshold}
+                          shown={shown}
+                          selectedId={selectedId}
+                          scrollToId={current?.from === 'row' ? current.id : null}
+                          onSelect={select('box')}
+                          placeholder={placeholder}
+                          busy={busy || storedLoading}
+                          onRun={null}
+                          canRun={canRun}
+                          detected={detected}
+                        />
+                      )}
+                    </div>
                     {!detected || storedLoading ? null : showPipes ? (
                       phone ? (
                         <PipeCards
@@ -1184,6 +1209,9 @@ export default function App() {
                         threshold={threshold}
                       />
                     )}
+                    {/* The run's notes close the results: after the table (or the pipe table), or
+                        right under the viewer while no table is shown. */}
+                    {result && <ResultNotes warnings={result.warnings} />}
                   </>
                 )}
               </>
@@ -1231,7 +1259,7 @@ export default function App() {
           />
         </>
       )}
-      {!phone && home && (
+      {!phone && home && panels.rightOpen && (
         <HomePanel
           width={desktop ? panels.rightW : TABLET_PANEL_W}
           showSamples={settings.showSamples}

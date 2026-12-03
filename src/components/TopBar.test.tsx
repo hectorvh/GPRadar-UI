@@ -20,7 +20,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-function render(layout: Breakpoint, bare = false) {
+function render(layout: Breakpoint, bare = false, onFullscreen: (() => void) | null = () => {}) {
   const noop = () => {}
   act(() =>
     root.render(
@@ -44,6 +44,7 @@ function render(layout: Breakpoint, bare = false) {
         onToggleLeft={noop}
         onToggleRight={noop}
         onOpenDrawer={noop}
+        onFullscreen={onFullscreen}
       />,
     ),
   )
@@ -51,17 +52,8 @@ function render(layout: Breakpoint, bare = false) {
 
 const labels = () => [...host.querySelectorAll('header button')].map((b) => b.getAttribute('aria-label'))
 
-function fullscreenApi(enabled: boolean) {
-  Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, value: enabled })
-  Object.defineProperty(document, 'fullscreenElement', { configurable: true, value: null })
-  const request = vi.fn(() => Promise.resolve())
-  document.documentElement.requestFullscreen = request
-  return request
-}
-
 describe('TopBar controls', () => {
   it('desktop: About, the theme switch, then Full screen, then the panel toggle', () => {
-    fullscreenApi(true)
     render('desktop')
     const l = labels()
     expect(l.indexOf('Dark mode')).toBeGreaterThan(l.indexOf('About GPRadar'))
@@ -70,23 +62,23 @@ describe('TopBar controls', () => {
   })
 
   it('Home keeps About and the theme switch in the top bar, without a title', () => {
-    fullscreenApi(true)
     render('desktop', true)
     expect(labels()).toEqual(expect.arrayContaining(['About GPRadar', 'Dark mode', 'Full screen']))
     expect(host.querySelector('h1')?.className).toBe('sr')
   })
 
-  it('Full screen asks the browser for full screen on the whole page', () => {
-    const request = fullscreenApi(true)
-    render('desktop')
+  it('Full screen calls the handler App gives it (App puts the central view in full screen)', () => {
+    const onFullscreen = vi.fn()
+    render('desktop', false, onFullscreen)
     const button = [...host.querySelectorAll<HTMLButtonElement>('header button')].find((b) => b.getAttribute('aria-label') === 'Full screen')!
     act(() => button.click())
-    expect(request).toHaveBeenCalledOnce()
+    expect(onFullscreen).toHaveBeenCalledOnce()
   })
 
-  it('no Full screen button where the browser has no Fullscreen API (e.g. iPhone Safari)', () => {
-    fullscreenApi(false)
-    render('phone')
+  it('no Full screen button without a handler (no Fullscreen API for elements, e.g. iPhone Safari, or no view)', () => {
+    render('phone', false, null)
+    expect(labels()).not.toContain('Full screen')
+    render('desktop', false, null)
     expect(labels()).not.toContain('Full screen')
   })
 })

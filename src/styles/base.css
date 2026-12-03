@@ -434,6 +434,18 @@ input[type=range] { accent-color: var(--accent); width: 160px; }
   background: var(--danger-bg); border: 1px solid var(--danger-border); color: var(--text);
 }
 
+/* Full screen shows only the central view (stage tabs and the active tab's viewer): no side menu,
+   setup panel or top bar. The app background and theme colours fill the screen. */
+.central-view { position: relative; min-width: 0; }
+.central-view:fullscreen {
+  box-sizing: border-box; width: 100%; height: 100%; overflow: auto;
+  padding: 56px var(--page-x) var(--page-x);
+  background: var(--bg); color: var(--text);
+}
+:root[data-theme="light"] .central-view::backdrop { background: #F5F7F8; }
+:root[data-theme="dark"] .central-view::backdrop { background: #001A25; }
+.central-view .fs-exit { position: absolute; top: 8px; right: 8px; z-index: 2; }
+
 /* ---- phones and tablets (v2) ----
    Breakpoints come from src/lib/breakpoints.ts (phone ≤ 640, tablet 641–1024,
    desktop ≥ 1025); breakpoints.test.ts checks that only these widths appear here. */
