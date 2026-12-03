@@ -23,8 +23,8 @@ export interface Analysis {
    */
   steps?: StepChoice
   /**
-   * Depth and migration, and pipe estimation. Absent on an analysis saved before
-   * Outputs: both on, unless that run left migration off (see migrationChoice).
+   * Depth and migration, and pipe estimation, once a run has revealed them.
+   * Absent on an older analysis: both off, so the extra tabs stay hidden.
    */
   outputs?: OutputChoice
   threshold: number
@@ -61,9 +61,9 @@ export function sameSteps(a?: StepChoice | null, b?: StepChoice | null): boolean
   )
 }
 
-/** Outputs of an analysis that has none saved: pipe estimation on, depth from the result. */
-export function savedOutputs(saved: OutputChoice | undefined, depthFromResult: boolean): OutputChoice {
-  return saved ?? { depth: depthFromResult, pipes: true }
+/** Outputs of an analysis that has none saved: both off. */
+export function savedOutputs(saved: OutputChoice | undefined): OutputChoice {
+  return saved ?? { depth: false, pipes: false }
 }
 
 /** Same mode, the same metadata values (blank fields count as absent) and the same steps. */

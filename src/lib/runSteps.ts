@@ -1,4 +1,4 @@
-import type { Mode } from './types'
+import type { Mode, RunResponse } from './types'
 
 /**
  * What the Run buttons can do now. Full pipeline: "Run processing" first, then "Run detection"
@@ -14,6 +14,16 @@ export interface RunSteps {
   /** Why a disabled button is disabled (tooltip), or how to use it. */
   processTitle: string
   detectTitle: string
+}
+
+/** The result already has a depth axis or a migrated image, so those tabs can open. */
+export function holdsDepth(result: RunResponse): boolean {
+  return !!result.axes.depth || !!result.images.migrated_png
+}
+
+/** The result already has a circle fit, so Pipe location can open. */
+export function holdsPipes(result: RunResponse): boolean {
+  return result.detections.some((d) => d.circle != null)
 }
 
 /** The step a single button (phone action bar, Ctrl + Enter) runs next. */

@@ -6,7 +6,7 @@
 
 export type Mode = 'full' | 'detector'
 
-/** Which result views the setup offers. Both on unless the user unticks them. */
+/** Which result views are ticked. Off until a run reveals them. */
 export interface OutputChoice {
   /** Depth axis and the migrated image. */
   depth: boolean

@@ -154,10 +154,11 @@ export interface RunRequest {
   sec_max_gain_db?: number
   sec_power?: number
   /**
-   * Run migration after detection. Absent when "Depth and migration" is on: the
-   * server migrates when the trace spacing and time window are known (and a
-   * stored sample result still matches). False when that checkbox is off.
-   * API 1.1 never receives the field.
+   * Run migration after detection. Absent on an ordinary run: the server migrates
+   * when the trace spacing and time window are known (and a stored sample still
+   * matches). True only when showing Depth asks for a result that was made
+   * without migration. The Outputs checkboxes never send false. API 1.1, and an
+   * image in detector mode, never receive the field.
    */
   migrate?: boolean
 }

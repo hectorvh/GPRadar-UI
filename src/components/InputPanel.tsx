@@ -37,7 +37,7 @@ interface SetupProps {
    */
   shownRun?: { mode: Mode; meta: MetaStrings; pair: PairField } | null
   /**
-   * Depth and migration, and pipe estimation. Both on by default.
+   * Depth and migration, and pipe estimation. Off until a run reveals them.
    * A project batch does not show them (the server default stands).
    */
   outputs?: OutputChoice
@@ -145,7 +145,7 @@ const hintStyle = { display: 'block', marginTop: 2, fontSize: 12, fontWeight: 40
 
 /** Depth and migration, and pipe estimation. After the metadata, before Run info. */
 function OutputsSection(p: SetupProps & { kind: InputKind | null }) {
-  const outputs = p.outputs ?? { depth: true, pipes: true }
+  const outputs = p.outputs ?? { depth: false, pipes: false }
   const kind = p.kind ?? p.run.result?.input.kind ?? null
   const imageDetector = p.mode === 'detector' && kind === 'image'
   const oldApi = p.migrateApi === false

@@ -79,13 +79,8 @@
   choice needs API 2.0"). Detector only hides the processing steps; its hint
   says to use the Full pipeline for raw files (the warning box is gone).
   Time zero is off for an image.
-- Outputs: two checkboxes after the metadata, Depth and migration and Pipe
-  estimation (on by default), replace Migrate after detection; unticking
-  hides their tabs and results. Depth on omits `migrate`, so the server
-  default and a stored sample still match; depth off sends `migrate=false`.
-  An image in detector mode, and API 1.1, keep the depth axis but do not
-  send migration. Hidden for a project batch. Pipe estimation changes
-  nothing in the request. A saved analysis keeps the two choices.
+- Outputs: Depth and migration and Pipe estimation, off by default; tick one
+  and run to show its tabs (from the same result when it already holds them).
 - Metadata on API 2.0: a switch between permittivity εr and velocity (edit
   one, the other is derived) and the antenna offset (Tx–Rx, metres). A
   bundled sample's values show a *sample* badge, and its note from the

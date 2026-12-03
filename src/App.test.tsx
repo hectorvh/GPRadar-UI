@@ -848,14 +848,17 @@ describe('stored sample results (API 2.1)', () => {
     await act(async () => png().click())
     const depthBox = [...document.querySelectorAll<HTMLInputElement>('aside input[type="checkbox"]')].find((el) => el.parentElement?.textContent?.includes('Depth and migration'))!
     await act(async () => depthBox.click())
+    expect(tab('Depth')).toBeUndefined()
+    await act(async () => panelButton('Run detection')!.click())
+    expect(runs).toHaveLength(0)
     await act(async () => tab('Depth')!.click())
     await act(async () => png().click())
     await act(async () => tab('Input')!.click())
     await act(async () => png().click())
     expect(pngCalls).toEqual([
-      { stage: 'detections', detected: true, circles: true },
-      { stage: 'depth', detected: true, circles: true },
-      { stage: 'input', detected: true, circles: true },
+      { stage: 'detections', detected: true, circles: false },
+      { stage: 'depth', detected: true, circles: false },
+      { stage: 'input', detected: true, circles: false },
     ])
   })
 
@@ -867,6 +870,11 @@ describe('stored sample results (API 2.1)', () => {
     for (let i = 0; i < 4; i++) await settle()
     try {
       await showStored()
+      const pipes = [...document.querySelectorAll<HTMLInputElement>('aside input[type="checkbox"]')].find((el) => el.parentElement?.textContent?.includes('Pipe estimation'))!
+      await act(async () => pipes.click())
+      expect(tab('Pipe location')).toBeUndefined()
+      await act(async () => panelButton('Run detection')!.click())
+      expect(runs).toHaveLength(0)
       await act(async () => tab('Pipe location')!.click())
       const section = document.querySelector('section[aria-label="Pipe location"]')
       expect(section).not.toBeNull()
@@ -898,6 +906,11 @@ describe('stored sample results (API 2.1)', () => {
     expect(stepOne()).toBeNull()
     expect(document.getElementById('viewer')).not.toBeNull()
     for (const name of ['Input', 'Preprocessing', 'Detections']) expect(tab(name)?.getAttribute('aria-disabled')).toBeNull()
+    expect([...document.querySelectorAll('.stage-tabs [role="tab"]')].map((t) => t.textContent)).toEqual(['Input', 'Preprocessing', 'Detections'])
+    const output = (name: string) =>
+      [...document.querySelectorAll<HTMLInputElement>('aside input[type="checkbox"]')].find((el) => el.parentElement?.textContent?.includes(name))
+    expect(output('Depth and migration')!.checked).toBe(false)
+    expect(output('Pipe estimation')!.checked).toBe(false)
     expect(tab('Detections')?.getAttribute('aria-selected')).toBe('true')
     expect(document.querySelectorAll('main table tbody tr')).toHaveLength(2)
     // the setup panel shows the stored run's values and sources; nothing to run until something changes
@@ -1048,6 +1061,7 @@ describe('add catalog samples', () => {
     expect(sampleResultCalls).toEqual(['c'])
     expect(runs).toHaveLength(0)
     expect(document.getElementById('viewer')).not.toBeNull()
+    expect([...document.querySelectorAll('.stage-tabs [role="tab"]')].map((t) => t.textContent)).toEqual(['Input', 'Preprocessing', 'Detections'])
   })
 
   it('remove takes it out of the list and off Home', async () => {
@@ -1235,15 +1249,18 @@ describe('processing steps (API 2.0)', () => {
     expect(icon('Processing mode')).toBeNull()
 
     const depthBox = [...document.querySelectorAll<HTMLInputElement>('aside input[type="checkbox"]')].find((el) => el.parentElement?.textContent?.includes('Depth and migration'))!
-    expect(depthBox.checked).toBe(true)
+    expect(depthBox.checked).toBe(false)
     expect(document.body.textContent).not.toContain('Migrate after detection')
+    await act(async () => depthBox.click())
+    expect(depthBox.checked).toBe(true)
+    expect(icon('Depth and migration')).toBeNull()
+    expect(document.querySelector('.stage-tabs [role="tab"]')?.parentElement?.textContent).not.toContain('Depth')
+    expect(panelButton('Run processing')!.disabled).toBe(true)
+    expect(panelButton('Run detection')!.disabled).toBe(false)
     await act(async () => depthBox.click())
     expect(depthBox.checked).toBe(false)
     expect(icon('Depth and migration')).toBeNull()
     expect(panelButton('Run processing')!.disabled).toBe(false)
-    await act(async () => depthBox.click())
-    expect(depthBox.checked).toBe(true)
-    expect(icon('Depth and migration')).toBeNull()
 
     const eps = input('eps_r')
     await act(async () => {
@@ -1265,12 +1282,12 @@ describe('processing steps (API 2.0)', () => {
     [...document.querySelectorAll<HTMLInputElement>('aside input[type="checkbox"]')].find((el) => el.parentElement?.textContent?.includes(name))
   const tab = (name: string) => [...document.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((t) => t.textContent === name)
 
-  it('puts Outputs after the metadata, both ticked, with no Migrate checkbox', async () => {
+  it('puts Outputs after the metadata, both unticked, with no Migrate checkbox', async () => {
     await chooseSample('400 MHz')
     const panel = document.querySelector('aside.inputpanel')!
     expect(panel.textContent).not.toContain('Migrate after detection')
-    expect(outputBox('Depth and migration')!.checked).toBe(true)
-    expect(outputBox('Pipe estimation')!.checked).toBe(true)
+    expect(outputBox('Depth and migration')!.checked).toBe(false)
+    expect(outputBox('Pipe estimation')!.checked).toBe(false)
     const meta = panel.querySelector('#meta-fields')!
     const title = [...panel.querySelectorAll('.sec-title')].find((el) => el.textContent === 'Outputs')!
     const info = [...panel.querySelectorAll('.sec-title')].find((el) => el.textContent === 'Run info')!
@@ -1279,80 +1296,91 @@ describe('processing steps (API 2.0)', () => {
     expect(title.closest('button')).toBeNull()
   })
 
-  it('hides the depth and pipe tabs when the boxes are off, and sends migrate=false only for depth', async () => {
-    await chooseSample('400 MHz')
-    await act(async () => panelButton('Run processing')!.click())
-    await finishRun(0, runResult20('sim.out'))
-    expect(tab('Depth')).toBeDefined()
-    expect(tab('Migration')).toBeDefined()
-    await act(async () => tab('Depth')!.click())
+  it('reveals tabs on Run, never on a tick, and never sends migrate=false', async () => {
+    await chooseSample('Stored pipe')
+    await settle()
+    await settle()
+    expect([...document.querySelectorAll('.stage-tabs [role="tab"]')].map((t) => t.textContent)).toEqual(['Input', 'Preprocessing', 'Detections'])
     await act(async () => outputBox('Depth and migration')!.click())
     expect(tab('Depth')).toBeUndefined()
     expect(tab('Migration')).toBeUndefined()
-    expect(tab('Preprocessing')?.getAttribute('aria-selected')).toBe('true')
-    expect(runs).toHaveLength(1)
-    // Back on, so this is still the run on screen and Run detection can show it.
-    await act(async () => outputBox('Depth and migration')!.click())
+    expect(panelButton('Run detection')!.disabled).toBe(false)
+    expect(panelButton('Run processing')!.disabled).toBe(true)
     await act(async () => panelButton('Run detection')!.click())
-    expect(runs).toHaveLength(1)
-    await act(async () => tab('Pipe location')!.click())
-    expect(document.querySelector('section[aria-label="Pipe location"]')).not.toBeNull()
+    expect(runs).toHaveLength(0)
+    expect(tab('Depth')).toBeDefined()
+    expect(tab('Migration')).toBeDefined()
     await act(async () => outputBox('Pipe estimation')!.click())
     expect(tab('Pipe location')).toBeUndefined()
-    expect(document.querySelector('section[aria-label="Pipe location"]')).toBeNull()
-    expect(tab('Detections')?.getAttribute('aria-selected')).toBe('true')
-    expect(runs).toHaveLength(1)
-    const blobs: Blob[] = []
-    const created = vi.spyOn(URL, 'createObjectURL').mockImplementation((b) => (blobs.push(b as Blob), 'blob:csv'))
-    URL.revokeObjectURL = () => {}
-    const csv = [...document.querySelectorAll<HTMLButtonElement>('main button')].find((b) => b.textContent === 'CSV')!
-    await act(async () => csv.click())
-    expect(await blobs[0].text()).not.toContain('circle_x_m')
-    created.mockRestore()
-    pngCalls.length = 0
-    const png = [...document.querySelectorAll<HTMLButtonElement>('main button')].find((b) => b.textContent === 'Annotated PNG')!
-    await act(async () => png.click())
-    expect(pngCalls).toEqual([{ stage: 'detections', detected: true, circles: false }])
+    await act(async () => panelButton('Run detection')!.click())
+    expect(runs).toHaveLength(0)
+    expect(tab('Pipe location')).toBeDefined()
     await act(async () => outputBox('Depth and migration')!.click())
-    expect([...document.querySelectorAll('.stage-tabs [role="tab"]')].map((t) => t.textContent)).toEqual(['Input', 'Preprocessing', 'Detections'])
-    expect(runs).toHaveLength(1)
+    expect(tab('Depth')).toBeUndefined()
+    expect(tab('Migration')).toBeUndefined()
+    expect(runs).toHaveLength(0)
+
+    await chooseSample('400 MHz')
     await act(async () => panelButton('Run processing')!.click())
-    expect(runs[1].req.migrate).toBe(false)
+    expect(runs[0].req.migrate).toBeUndefined()
+    const bare = runResult20('bare.out')
+    bare.axes = { ...bare.axes, depth: null }
+    bare.detections = bare.detections.map((d) => ({ ...d, circle: null }))
+    await finishRun(0, bare)
+    expect([...document.querySelectorAll('.stage-tabs [role="tab"]')].map((t) => t.textContent)).toEqual(['Input', 'Preprocessing', 'Detections'])
+    await act(async () => outputBox('Depth and migration')!.click())
+    expect(tab('Depth')).toBeUndefined()
+    await act(async () => panelButton('Run detection')!.click())
+    expect(runs).toHaveLength(2)
+    expect(runs[1].req.migrate).toBe(true)
+    expect(runs.every((r) => r.req.migrate !== false)).toBe(true)
   })
 
-  it('keeps a saved analysis\'s output choices, and an older one follows the run', async () => {
+  it('a saved analysis reopens with the outputs a run revealed', async () => {
     const open = async (name: string) => {
       const button = [...document.querySelectorAll<HTMLButtonElement>('button.proj-open')].find((b) => b.textContent?.includes(name))!
       await act(async () => button.click())
     }
     await open('Plain scan')
     expect(outputBox('Depth and migration')!.checked).toBe(false)
-    expect(outputBox('Pipe estimation')!.checked).toBe(true)
+    expect(outputBox('Pipe estimation')!.checked).toBe(false)
+    expect(tab('Pipe location')).toBeUndefined()
+    expect(tab('Depth')).toBeUndefined()
     await act(async () => outputBox('Pipe estimation')!.click())
+    expect(tab('Pipe location')).toBeUndefined()
+    expect(panelButton('Run detection')!.disabled).toBe(false)
+    await act(async () => panelButton('Run detection')!.click())
+    expect(runs).toHaveLength(0)
+    expect(tab('Pipe location')).toBeDefined()
+    expect(tab('Depth')).toBeUndefined()
     await settle()
-    expect(saved().find((a) => a.id === 'plain')?.outputs).toEqual({ depth: false, pipes: false })
+    expect(saved().find((a) => a.id === 'plain')?.outputs).toEqual({ depth: false, pipes: true })
     act(() => root.unmount())
     root = createRoot(host)
     await act(async () => root.render(<App />))
     for (let i = 0; i < 4; i++) await settle()
     await open('Plain scan')
     expect(outputBox('Depth and migration')!.checked).toBe(false)
-    expect(outputBox('Pipe estimation')!.checked).toBe(false)
-    expect(tab('Pipe location')).toBeUndefined()
+    expect(outputBox('Pipe estimation')!.checked).toBe(true)
+    expect(tab('Pipe location')).toBeDefined()
     expect(tab('Depth')).toBeUndefined()
   })
 
-  it('keeps Depth for an image in detector mode and sends no migration', async () => {
+  it('keeps the depth hint for an image in detector mode and sends no migration', async () => {
     await chooseSample('Utility')
     const panel = document.querySelector('aside.inputpanel')!
-    expect(outputBox('Depth and migration')!.checked).toBe(true)
+    expect(outputBox('Depth and migration')!.checked).toBe(false)
     expect(panel.textContent).toContain('Images are not migrated in detector mode: depth only')
     await act(async () => panelButton('Run detection')!.click())
     expect(runs[0].req.migrate).toBeUndefined()
     await finishRun(0, { ...runResult20('img.png'), mode: 'detector', input: { ...runResult20().input, kind: 'image', filename: 'img.png' } })
-    expect(outputBox('Depth and migration')!.checked).toBe(true)
-    expect(tab('Depth')).toBeDefined()
+    expect(tab('Depth')).toBeUndefined()
+    await act(async () => outputBox('Depth and migration')!.click())
+    expect(tab('Depth')).toBeUndefined()
+    await act(async () => panelButton('Run detection')!.click())
+    expect(runs).toHaveLength(1)
     expect(runs[0].req.migrate).toBeUndefined()
+    expect(tab('Depth')).toBeDefined()
   })
 
   it('pins Run detection to the bottom of the panel in both modes', async () => {
@@ -1671,6 +1699,7 @@ describe('full screen: only the central view', () => {
 
     const depthOn = [...document.querySelectorAll<HTMLInputElement>('aside input[type="checkbox"]')].find((el) => el.parentElement?.textContent?.includes('Depth and migration'))!
     await act(async () => depthOn.click())
+    await act(async () => panelButton('Run detection')!.click())
     await act(async () => button('Full screen')!.click())
     expect(request).toHaveBeenCalledOnce()
     const target = targets[0] as HTMLElement
@@ -1755,6 +1784,8 @@ describe('run notes at the end of the results', () => {
     const central = document.querySelector('.central-view')
     expect(central?.nextElementSibling).toBe(notes())
 
+    const pipesBox = [...document.querySelectorAll<HTMLInputElement>('aside input[type="checkbox"]')].find((el) => el.parentElement?.textContent?.includes('Pipe estimation'))!
+    await act(async () => pipesBox.click())
     await act(async () => panelButton('Run detection')!.click())
     await act(async () => tab('Pipe location')!.click())
     const pipes = document.querySelector('section[aria-label="Pipe location"]')

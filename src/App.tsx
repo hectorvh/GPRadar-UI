@@ -50,7 +50,7 @@ import { csvContext, detectionsToCsv, downloadBlob, exportFilename } from './lib
 import { THRESHOLD_DEFAULT, filterByThreshold } from './lib/detections'
 import { annotatedPng } from './lib/exportPng'
 import { analysesOf, editedSampleName, independentAnalyses, newId, nextName, sameSteps, savedOutputs, singleRunOutcome, type Analysis, type Project, type RunSetup } from './lib/library'
-import { nextStep, type RunSteps } from './lib/runSteps'
+import { holdsDepth, holdsPipes, nextStep, type RunSteps } from './lib/runSteps'
 import {
   EMPTY_META,
   metaChanged,
@@ -75,8 +75,8 @@ type GainFrom = 'default' | 'user' | 'saved'
 /** Key of a library item: "p:<project id>" or "a:<analysis id>". */
 type ItemKey = string
 
-/** Both output views, until a result or a saved analysis says otherwise. */
-const DEFAULT_OUTPUTS: OutputChoice = { depth: true, pipes: true }
+/** Both output views off, until a run reveals the ones the user ticked. */
+const DEFAULT_OUTPUTS: OutputChoice = { depth: false, pipes: false }
 
 /** Run button tooltip over a sample's stored result whose setup is unchanged (API 2.1). */
 const STORED_TITLE = 'This is the stored result for this setup: change the mode, a step or a value to run again'
@@ -132,8 +132,10 @@ export default function App() {
    * stepChoice.gain.
    */
   const [gainFrom, setGainFrom] = useState<GainFrom>('default')
-  /** Depth and migration, and pipe estimation. Both on by default. */
+  /** Depth and migration, and pipe estimation. Ticked is not yet shown. */
   const [outputs, setOutputs] = useState<OutputChoice>(DEFAULT_OUTPUTS)
+  /** The ticked outputs a run has already shown. Unticking clears one at once. */
+  const [revealed, setRevealed] = useState<OutputChoice>(DEFAULT_OUTPUTS)
   /** The two choices sent with the run in progress, so a later untick is not what gets saved. */
   const runOutputs = useRef(DEFAULT_OUTPUTS)
   /** Which of εr and velocity the form edits and sends (API 2.0; the other is derived). */
@@ -211,9 +213,9 @@ export default function App() {
   const pipeReason = useMemo(() => pipeTabReason(backend.supportsCircles, result, shown), [backend.supportsCircles, result, shown])
   // A tab the Outputs checkboxes hide goes to Detections, or to Preprocessing before detection.
   const land: Stage = !detected && mode === 'full' ? 'preprocessing' : 'detections'
-  if ((stage === 'depth' || stage === 'migration') && !outputs.depth) setStage(land)
-  if (stage === 'pipes' && !outputs.pipes) setStage(land)
-  if (stage === 'pipes' && outputs.pipes && pipeReason != null) setStage('detections')
+  if ((stage === 'depth' || stage === 'migration') && !revealed.depth) setStage(land)
+  if (stage === 'pipes' && !revealed.pipes) setStage(land)
+  if (stage === 'pipes' && revealed.pipes && pipeReason != null) setStage('detections')
   const topId = useMemo(
     () => result?.detections.reduce<Detection | null>((best, d) => (!best || d.confidence > best.confidence ? d : best), null)?.id ?? null,
     [result],
@@ -239,13 +241,14 @@ export default function App() {
     const sm = shownMeta(r.metadata)
     const steps = copyStepChoice(stepsChoice)
     const gain: GainFrom = stepsChoice ? from : 'default'
-    // No saved choice: depth follows whether that run migrated; pipe estimation stays on.
-    const asked = savedOutputs(saved, migrationChoice(r))
+    // No saved choice: both stay off, even when the result already holds the views.
+    const asked = savedOutputs(saved)
     setShownSetup({ mode: m, meta: sm, steps, gainFrom: gain, outputs: asked, pair })
     setMeta(sm.strings)
     setStepChoice(steps)
     setGainFrom(gain)
     setOutputs(asked)
+    setRevealed(asked)
     setMetaOpen(true)
   }
 
@@ -267,6 +270,7 @@ export default function App() {
     for (const f of METADATA_FIELDS) if (typed[f].trim() !== '') strings[f] = typed[f]
     setShownSetup({ mode: s.default_mode, meta: sm, steps: copyStepChoice(), gainFrom: 'default', outputs: DEFAULT_OUTPUTS, pair })
     setOutputs(DEFAULT_OUTPUTS)
+    setRevealed(DEFAULT_OUTPUTS)
     setMeta(strings)
     setMetaOpen(true)
   }
@@ -283,6 +287,7 @@ export default function App() {
     setStepChoice(copyStepChoice())
     setGainFrom('default')
     setOutputs(DEFAULT_OUTPUTS)
+    setRevealed(DEFAULT_OUTPUTS)
     setName(null)
     setAnalysisId(null)
     setRenamingTitle(false)
@@ -309,7 +314,7 @@ export default function App() {
   }
 
   const startRun = useCallback(
-    (src: Source, m: Mode) => {
+    (src: Source, m: Mode, askMigration = false, keepDetected = false) => {
       if (metaInvalid) {
         setMetaOpen(true)
         return
@@ -319,19 +324,21 @@ export default function App() {
       setStoredLoading(false)
       const runMode = allowedMode(m, settings)
       // Full pipeline: this is Run processing; the detections wait for Run detection.
-      setDetected(runMode !== 'full')
-      setStage(runMode === 'full' ? 'preprocessing' : 'detections')
+      // A reveal re-run keeps the detections that are already on screen.
+      setDetected(keepDetected || runMode !== 'full')
+      if (!keepDetected) setStage(runMode === 'full' ? 'preprocessing' : 'detections')
       const fields = processingFields(choice, sourceKind(src), runMode, apiVersion)
       lastSetup.current = { mode: runMode, metadata: metaValues, steps: choice }
       runOutputs.current = outputs
-      // Depth on: omit migrate, so the server's default (and a stored sample) still match.
-      // Depth off: send false. An image in detector mode, and API 1.1, never receive the field.
+      // Ordinary runs omit migrate, so the server default (and a stored sample) still match.
+      // askMigration is the one exception: showing Depth for a result made without it.
+      // An image in detector mode never receives the field.
       const imageDetector = runMode === 'detector' && sourceKind(src) === 'image'
       const base = {
         mode: runMode,
         metadata: metaValues,
         ...fields,
-        ...(backend.supportsCircles && !imageDetector && !outputs.depth ? { migrate: false as const } : {}),
+        ...(askMigration && backend.supportsCircles && !imageDetector ? { migrate: true as const } : {}),
       }
       run.run(src.type === 'sample' ? { ...base, sampleId: src.sample.id } : { ...base, file: src.file }, sourceKind(src))
     },
@@ -352,6 +359,7 @@ export default function App() {
     setStepChoice(copyStepChoice())
     setGainFrom('default')
     setOutputs(DEFAULT_OUTPUTS)
+    setRevealed(DEFAULT_OUTPUTS)
     setFileError(null)
     setChecking(false)
     run.reset()
@@ -416,6 +424,7 @@ export default function App() {
     setStepChoice((c) => ({ ...copyStepChoice(), gain: c.gain }))
     if (gainFrom !== 'user') setGainFrom('default')
     setOutputs(DEFAULT_OUTPUTS)
+    setRevealed(DEFAULT_OUTPUTS)
   }
 
   const analysisFrom = (
@@ -492,13 +501,18 @@ export default function App() {
     return () => clearTimeout(t)
   }, [threshold, analysisId, getAnalysis, updateAnalysis])
 
-  // Pipe estimation changes nothing on the server, so it is remembered as soon as the box moves.
+  // A saved analysis remembers the outputs a run revealed, not a tick that is still waiting.
+  // An older analysis with no outputs stays that way while both views are hidden.
   useEffect(() => {
     if (!analysisId) return
     const a = getAnalysis(analysisId)
-    if (!a || (a.outputs?.depth === outputs.depth && a.outputs?.pipes === outputs.pipes)) return
-    updateAnalysis(analysisId, { outputs }, false)
-  }, [outputs, analysisId, getAnalysis, updateAnalysis])
+    if (!a) return
+    const same = a.outputs
+      ? a.outputs.depth === revealed.depth && a.outputs.pipes === revealed.pipes
+      : !revealed.depth && !revealed.pipes
+    if (same) return
+    updateAnalysis(analysisId, { outputs: revealed }, false)
+  }, [revealed, analysisId, getAnalysis, updateAnalysis])
 
   const openAnalysis = (id: string) => {
     const a = lib.getAnalysis(id)
@@ -737,10 +751,10 @@ export default function App() {
         key: 'csv',
         label: 'Export CSV',
         icon: <DownloadIcon />,
-        run: () => exportCsvFor(a.result, a.threshold, a.name, a.outputs?.pipes !== false),
+        run: () => exportCsvFor(a.result, a.threshold, a.name, a.outputs?.pipes === true),
         separatorBefore: true,
       },
-      { key: 'png', label: 'Export annotated PNG', icon: <DownloadIcon />, run: () => void exportPngFor(a.result, a.threshold, a.name, 'detections', true, a.outputs?.pipes !== false) },
+      { key: 'png', label: 'Export annotated PNG', icon: <DownloadIcon />, run: () => void exportPngFor(a.result, a.threshold, a.name, 'detections', true, a.outputs?.pipes === true) },
       { key: 'share', label: 'Share', icon: <ShareIcon />, hint: 'Needs an account' },
       {
         key: 'archive',
@@ -755,10 +769,10 @@ export default function App() {
   }
 
   const onCsv = () => {
-    if (result) exportCsvFor(result, threshold, name ?? result.input.filename, outputs.pipes)
+    if (result) exportCsvFor(result, threshold, name ?? result.input.filename, revealed.pipes)
   }
   const onPng = () => {
-    if (result) void exportPngFor(result, threshold, name ?? result.input.filename, stage, detected, outputs.pipes)
+    if (result) void exportPngFor(result, threshold, name ?? result.input.filename, stage, detected, revealed.pipes)
   }
 
   const select = (from: 'box' | 'row') => (id: number) => {
@@ -772,10 +786,11 @@ export default function App() {
   }, [source, busy, startRun, mode])
 
   // The setup differs from the result on screen (mode, a step or a metadata value): the result is stale.
-  const setupChanged =
-    !!result &&
-    !!shownSetup &&
-    (mode !== shownSetup.mode || metaChanged(meta, shownSetup.meta) || !sameSteps(choice, shownSteps) || outputs.depth !== shownSetup.outputs.depth)
+  // A ticked output that is not shown yet also counts, so the current Run button turns on.
+  const bodyChanged =
+    !!result && !!shownSetup && (mode !== shownSetup.mode || metaChanged(meta, shownSetup.meta) || !sameSteps(choice, shownSteps))
+  const outputPending = (!!result && outputs.depth && !revealed.depth) || (!!result && outputs.pipes && !revealed.pipes)
+  const setupChanged = bodyChanged || outputPending
   const fullMode = allowedMode(mode, settings) === 'full'
   const stepsControl: StepsControl = useMemo(
     () => ({
@@ -797,22 +812,55 @@ export default function App() {
     }),
     [choice, source, result, fullMode, backend.supportsCircles, shownSteps, shownSetup],
   )
-  const processedReady = !!result && result.mode === 'full' && !detected && !setupChanged && !busy
+  // A tick alone must not make the processed radargram look stale: Run detection stays the
+  // button between the two steps, and it is the button that reveals a stored result.
+  const revealOnly = outputPending && !bodyChanged
+  const depthMissing = !!result && outputs.depth && !revealed.depth && !holdsDepth(result)
+  const pipesMissing = !!result && outputs.pipes && !revealed.pipes && !holdsPipes(result)
+  // The result already has what was ticked, so Run can show it without a file or a request.
+  const revealHeld = revealOnly && !depthMissing && !pipesMissing
+  const processedReady = !!result && result.mode === 'full' && !detected && !bodyChanged && !busy
   // Re-running the same input is allowed at any time (same or changed setup), except over a stored
   // result (API 2.1) with its detections shown: the same setup would give the same result, so Run
-  // waits for a change of mode or value.
-  const storedUnchanged = !!result?.stored && detected && !setupChanged
-  const canProcess = canRun && !storedUnchanged && !storedLoading
-  const canDetect = fullMode ? processedReady : canRun && !storedUnchanged && !storedLoading
+  // waits for a change of mode, value or a ticked output.
+  const storedUnchanged = !!result?.stored && detected && !bodyChanged && !outputPending
+  const canProcess = canRun && !storedUnchanged && !storedLoading && !revealOnly
+  const canDetect = fullMode
+    ? !busy && !storedLoading && (processedReady || (revealOnly && (revealHeld || !!source)))
+    : (canRun && !storedUnchanged && !storedLoading) || (revealHeld && !busy && !storedLoading)
   const step = nextStep({ mode: fullMode ? 'full' : 'detector', canProcess, canDetect })
+  // Show the ticked views at once when this result already holds them; otherwise run, and ask
+  // for migration only when this result was made without it.
+  const revealOrRun = (): 'revealed' | 'ran' => {
+    if (!result) return 'ran'
+    if (!depthMissing && !pipesMissing) {
+      setRevealed({ depth: outputs.depth, pipes: outputs.pipes })
+      return 'revealed'
+    }
+    if (!source) return 'ran'
+    startRun(source, mode, depthMissing && !migrationChoice(result), detected)
+    return 'ran'
+  }
   const steps: RunSteps = {
     mode: fullMode ? 'full' : 'detector',
     canProcess,
     canDetect,
-    onProcess: runCurrent,
+    onProcess: () => {
+      if (revealOnly) return revealOrRun()
+      runCurrent()
+    },
     // Full pipeline: the server already returned the detections with the processed radargram;
-    // Run detection shows them. Detector only: one run.
+    // Run detection shows them. A ticked output opens from the same result when it holds it.
+    // Detector only: one run.
     onDetect: () => {
+      if (revealOnly) {
+        // A request of its own moves to preprocessing; only an instant reveal also shows detections.
+        if (revealOrRun() === 'revealed' && !detected && fullMode) {
+          setDetected(true)
+          setStage('detections')
+        }
+        return
+      }
       if (!fullMode) return runCurrent()
       setDetected(true)
       setStage('detections')
@@ -824,19 +872,21 @@ export default function App() {
       : storedUnchanged
         ? STORED_TITLE
         : 'Time-zero, dewow, background removal and gain (Ctrl + Enter)',
-    detectTitle: fullMode
-      ? processedReady
-        ? 'Show the detections found in the processed radargram (Ctrl + Enter)'
-        : detected && result
-          ? 'Detections are shown: run processing again to re-run'
-          : 'Run processing first'
-      : !source
-        ? result
-          ? 'The uploaded file is not kept: upload it again to re-run'
-          : 'Choose a file or a sample first'
-        : storedUnchanged
-          ? STORED_TITLE
-          : 'Run the detector on the image as it is (Ctrl + Enter)',
+    detectTitle: revealOnly
+      ? 'Show the ticked outputs for this result (Ctrl + Enter)'
+      : fullMode
+        ? processedReady
+          ? 'Show the detections found in the processed radargram (Ctrl + Enter)'
+          : detected && result
+            ? 'Detections are shown: run processing again to re-run'
+            : 'Run processing first'
+        : !source
+          ? result
+            ? 'The uploaded file is not kept: upload it again to re-run'
+            : 'Choose a file or a sample first'
+          : storedUnchanged
+            ? STORED_TITLE
+            : 'Run the detector on the image as it is (Ctrl + Enter)',
   }
   const runNext = () => {
     if (step === 'process') steps.onProcess()
@@ -1059,7 +1109,11 @@ export default function App() {
         ? { mode: shownSetup.mode, meta: shownSetup.meta.strings, pair: shownSetup.pair }
         : null,
     outputs,
-    onOutputs: setOutputs,
+    onOutputs: (next: OutputChoice) => {
+      setOutputs(next)
+      // Unticking hides that view at once. Ticking waits for the current Run button.
+      setRevealed((cur) => ({ depth: next.depth ? cur.depth : false, pipes: next.pipes ? cur.pipes : false }))
+    },
     migrateApi: backend.supportsCircles,
   }
   const batchSetup = draft
@@ -1078,7 +1132,7 @@ export default function App() {
     : null
   const deletingCount = deleting?.kind === 'project' && deleting.item && libOk ? analysesOf(libOk.analyses, deleting.item.id).length : 0
 
-  const showPipes = outputs.pipes && stage === 'pipes' && pipeReason == null && !!result
+  const showPipes = revealed.pipes && stage === 'pipes' && pipeReason == null && !!result
   // Full screen holds only the central view, so menus anchored outside it (the export menu,
   // an item menu) would stay behind it: close them first. The panels keep their state.
   const centralShown = !page && !projectViewId && !draft && !home && (busy || !!result || storedLoading)
@@ -1229,7 +1283,7 @@ export default function App() {
                           preprocessing={(result.mode ?? mode) === 'full'}
                           detected={detected}
                           depth={!!result.axes.depth}
-                          showDepth={outputs.depth}
+                          showDepth={revealed.depth}
                           shown={shown}
                           selectedId={selectedId}
                           scrollToId={current?.from === 'row' ? current.id : null}
@@ -1252,8 +1306,8 @@ export default function App() {
                           onRun={null}
                           canRun={canRun}
                           detected={detected}
-                          showDepth={outputs.depth}
-                          showPipes={outputs.pipes}
+                          showDepth={revealed.depth}
+                          showPipes={revealed.pipes}
                         />
                       )}
                     </div>
