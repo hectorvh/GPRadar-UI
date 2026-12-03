@@ -1,4 +1,6 @@
 import { useRef, type KeyboardEvent } from 'react'
+import { useBreakpoint } from '../hooks/useBreakpoint'
+import { StepsSlot } from './StepChecklist'
 
 /**
  * Pipeline stages of a run, in tab order. Input, Preprocessing and Detections are shown
@@ -36,6 +38,7 @@ export const STAGE_TAB_ID = 'stage-tab-'
  */
 export function StageTabs({ stage, onStage, preprocessing, detections = true, controls }: Props) {
   const refs = useRef(new Map<Stage, HTMLButtonElement>())
+  const phone = useBreakpoint() === 'phone'
   const enabled = TABS.filter((t) => (t.stage !== 'preprocessing' || preprocessing) && (t.stage !== 'detections' || detections)).map((t) => t.stage)
 
   const go = (s: Stage) => {
@@ -56,7 +59,7 @@ export function StageTabs({ stage, onStage, preprocessing, detections = true, co
     go(next)
   }
 
-  return (
+  const tabs = (
     <div role="tablist" aria-label="Pipeline stage" className="stage-tabs" onKeyDown={onKeyDown}>
       {TABS.map(({ stage: s, label }) => {
         const on = s === stage
@@ -85,6 +88,24 @@ export function StageTabs({ stage, onStage, preprocessing, detections = true, co
           </button>
         )
       })}
+    </div>
+  )
+
+  // On the Preprocessing tab the checklist sits under the tabs, still above the
+  // radargram. The wrapper stays mounted so moving onto the tab does not rebuild
+  // the tab buttons (and drop the keyboard focus). Phones edit the same choice
+  // in the bottom sheet instead.
+  const showSteps = !phone && stage === 'preprocessing'
+  return (
+    <div
+      style={
+        showSteps
+          ? { display: 'flex', flexDirection: 'column', gap: 8, flex: '1 1 280px', minWidth: 0, alignSelf: 'flex-start' }
+          : { display: 'contents' }
+      }
+    >
+      {tabs}
+      {showSteps && <StepsSlot collapsible />}
     </div>
   )
 }

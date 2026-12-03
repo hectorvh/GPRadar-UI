@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import type { SamplesState } from '../hooks/useBackend'
 import { LINKS } from '../lib/links'
+import { isCatalogSample } from '../lib/settings'
 import { sampleKindLabel, shortCitation } from '../lib/source'
 import type { Sample } from '../lib/types'
 import { ChevronIcon, CloseIcon, GearIcon, GithubIcon, LogoIcon, PanelLeftIcon, PlusIcon, SampleIcon, UserIcon, WarnIcon } from './icons'
@@ -15,6 +16,10 @@ interface Props {
   onPickSample: (s: Sample) => void
   onNewAnalysis: () => void
   onNewProject: () => void
+  /** Opens the catalog dialog. Set only when the API lists catalog samples (featured: false). */
+  onAddSamples?: () => void
+  /** Removes an added catalog sample from this browser. Featured samples have no remove button. */
+  onRemoveAdded?: (id: string) => void
   onHide: () => void
   onSignIn: () => void
   onSettings: () => void
@@ -100,6 +105,8 @@ export function LeftNav({
   onPickSample,
   onNewAnalysis,
   onNewProject,
+  onAddSamples,
+  onRemoveAdded,
   onHide,
   onSignIn,
   onSettings,
@@ -191,6 +198,13 @@ export function LeftNav({
             open={open.samples}
             onToggle={toggle('samples')}
             count={samples.status === 'ok' ? all.length : undefined}
+            action={
+              onAddSamples ? (
+                <button type="button" className="sec-action" aria-label="Add samples" title="Add samples" onClick={onAddSamples}>
+                  <PlusIcon />
+                </button>
+              ) : undefined
+            }
           >
             {samples.status === 'loading' && (
               <div aria-live="polite" style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: '0 4px' }}>
@@ -205,22 +219,45 @@ export function LeftNav({
             <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
               {list.map((s) => {
                 const on = s.id === activeSampleId
+                // Catalog samples this browser added can be removed; featured ones cannot.
+                const removable = isCatalogSample(s) && !!onRemoveAdded
+                const button = (
+                  <button
+                    type="button"
+                    className={'proj sample' + (on ? ' on' : '')}
+                    aria-current={on ? 'true' : undefined}
+                    aria-describedby={`cite-${s.id}`}
+                    title={s.description}
+                    onClick={() => onPickSample(s)}
+                    style={removable ? { width: '100%', paddingRight: 36 } : undefined}
+                  >
+                    <SampleIcon simulated={s.kind !== 'image'} />
+                    <span style={{ display: 'flex', flexDirection: 'column', minWidth: 0, gap: 1 }}>
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.name}</span>
+                      <span style={{ fontSize: 11, color: 'var(--muted)', fontWeight: 400 }}>{sampleKindLabel(s.kind)}</span>
+                    </span>
+                  </button>
+                )
                 return (
                   <li key={s.id}>
-                    <button
-                      type="button"
-                      className={'proj sample' + (on ? ' on' : '')}
-                      aria-current={on ? 'true' : undefined}
-                      aria-describedby={`cite-${s.id}`}
-                      title={s.description}
-                      onClick={() => onPickSample(s)}
-                    >
-                      <SampleIcon simulated={s.kind !== 'image'} />
-                      <span style={{ display: 'flex', flexDirection: 'column', minWidth: 0, gap: 1 }}>
-                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.name}</span>
-                        <span style={{ fontSize: 11, color: 'var(--muted)', fontWeight: 400 }}>{sampleKindLabel(s.kind)}</span>
-                      </span>
-                    </button>
+                    {removable ? (
+                      // proj-row shows the × on hover and focus, and always on touch (same as project options).
+                      <div className="proj-row">
+                        {button}
+                        <button
+                          type="button"
+                          className="proj-dots"
+                          aria-label={`Remove ${s.name}`}
+                          title={`Remove ${s.name}`}
+                          style={{ position: 'absolute', right: 4, top: '50%', transform: 'translateY(-50%)', margin: 0 }}
+                          onClick={() => onRemoveAdded?.(s.id)}
+                        >
+                          <CloseIcon />
+                        </button>
+                      </div>
+                    ) : (
+                      button
+                    )}
                     <p className="cite" id={`cite-${s.id}`} title={s.citation}>
                       {shortCitation(s.citation)}
                     </p>

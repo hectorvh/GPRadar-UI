@@ -123,6 +123,74 @@ export interface Axes {
   depth: AxisDepth | null
 }
 
+/** The preprocessing steps, in the order the server always runs them. */
+export const STEP_NAMES = ['time_zero', 'dewow', 'background', 'bandpass', 'gain'] as const
+export type StepName = (typeof STEP_NAMES)[number]
+export type GainMethod = 'agc' | 'sec'
+
+/** One step the server did not run, and why (API 2.0). */
+export interface ProcessingSkip {
+  name: StepName
+  reason: string
+}
+
+/**
+ * Settings of the steps that ran. A number is null when that step did not run,
+ * or when it is the other gain method (API 2.0).
+ */
+export interface ProcessingParameters {
+  dewow_ns: number | null
+  band_low_hz: number | null
+  band_high_hz: number | null
+  gain_method: GainMethod | null
+  agc_ns: number | null
+  sec_attenuation_db_m: number | null
+  sec_max_gain_db: number | null
+  sec_power: number | null
+}
+
+/** What the last run did with the five steps (API 2.0). Absent on a 1.1 response. */
+export interface Processing {
+  steps_available: StepName[]
+  steps_run: StepName[]
+  steps_skipped: ProcessingSkip[]
+  parameters: ProcessingParameters
+}
+
+/**
+ * The steps the next run should use. SEC numbers are the text in the fields, so a
+ * half-typed value is kept. Absent on an old analysis: every step, AGC, the API defaults.
+ */
+export interface StepChoice {
+  enabled: StepName[]
+  gain: GainMethod
+  sec_attenuation_db_m: string
+  sec_max_gain_db: string
+  sec_power: string
+}
+
+/** Every step ticked, AGC, and the API's SEC defaults (2 dB/m, 60 dB, power 1). */
+export const DEFAULT_STEP_CHOICE: StepChoice = {
+  enabled: [...STEP_NAMES],
+  gain: 'agc',
+  sec_attenuation_db_m: '2',
+  sec_max_gain_db: '60',
+  sec_power: '1',
+}
+
+/** A choice safe to edit: unknown step names dropped, missing SEC text filled in. */
+export function copyStepChoice(c?: StepChoice | null): StepChoice {
+  const src = c ?? DEFAULT_STEP_CHOICE
+  const enabled = Array.isArray(src.enabled) ? src.enabled : DEFAULT_STEP_CHOICE.enabled
+  return {
+    enabled: STEP_NAMES.filter((s) => enabled.includes(s)),
+    gain: src.gain === 'sec' ? 'sec' : 'agc',
+    sec_attenuation_db_m: src.sec_attenuation_db_m ?? DEFAULT_STEP_CHOICE.sec_attenuation_db_m,
+    sec_max_gain_db: src.sec_max_gain_db ?? DEFAULT_STEP_CHOICE.sec_max_gain_db,
+    sec_power: src.sec_power ?? DEFAULT_STEP_CHOICE.sec_power,
+  }
+}
+
 export interface RunResponse {
   run_id: string
   api_version: string
@@ -146,6 +214,8 @@ export interface RunResponse {
   timings_ms: { read: number; preprocess: number; inference: number; fit?: number; total: number }
   /** 2.1: true when this is a sample's stored result (its default setup), not a new run. */
   stored?: boolean
+  /** 2.0: which steps ran. Absent on 1.1. */
+  processing?: Processing | null
 }
 
 export type ErrorCode =

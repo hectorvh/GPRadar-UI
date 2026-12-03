@@ -1,5 +1,18 @@
 /** Fetch wrappers for GPRadar-API with AbortController and timeouts. */
-import type { ErrorBody, ErrorCode, Health, MetadataInput, Mode, RunResponse, Sample } from './types'
+import {
+  copyStepChoice,
+  STEP_NAMES,
+  type ErrorBody,
+  type ErrorCode,
+  type Health,
+  type InputKind,
+  type MetadataInput,
+  type Mode,
+  type RunResponse,
+  type Sample,
+  type StepChoice,
+  type StepName,
+} from './types'
 
 export const API_URL: string = (import.meta.env.VITE_API_URL || 'http://localhost:8000').replace(/\/+$/, '')
 
@@ -103,6 +116,57 @@ export interface RunRequest {
   sampleId?: string
   mode: Mode
   metadata: MetadataInput
+  /** Enabled steps, in run order. Absent: the server runs every step (the 1.1 request). */
+  steps?: StepName[]
+  /** Sent only for SEC. Absent: AGC, and the three SEC numbers are not sent. */
+  gain_method?: 'sec'
+  sec_attenuation_db_m?: number
+  sec_max_gain_db?: number
+  sec_power?: number
+}
+
+/** Inclusive ranges and the value the API uses when a SEC field is blank or out of range. */
+const SEC_LIMITS = {
+  sec_attenuation_db_m: { min: 0, max: 100, fallback: 2 },
+  sec_max_gain_db: { min: 0, max: 120, fallback: 60 },
+  sec_power: { min: 0, max: 2, fallback: 1 },
+} as const
+
+function secNumber(raw: string, min: number, max: number, fallback: number): number {
+  const n = Number(raw.trim())
+  if (!Number.isFinite(n) || n < min || n > max) return fallback
+  return n
+}
+
+/**
+ * The processing form fields for one run.
+ * Nothing is sent when the server would do this anyway: API 1.1, detector mode,
+ * or (in full mode) every step that applies ticked with AGC. An image never sends
+ * time_zero; with the other four ticked and AGC that is still "send nothing".
+ * SEC numbers are sent only when Gain is ticked and the method is SEC.
+ */
+export function processingFields(
+  choice: StepChoice | null | undefined,
+  kind: InputKind | null,
+  mode: Mode,
+  supportsSteps: boolean,
+): Pick<RunRequest, 'steps' | 'gain_method' | 'sec_attenuation_db_m' | 'sec_max_gain_db' | 'sec_power'> {
+  if (!supportsSteps || mode !== 'full') return {}
+  const picked = copyStepChoice(choice)
+  const applicable = STEP_NAMES.filter((s) => !(s === 'time_zero' && kind === 'image'))
+  const enabled = applicable.filter((s) => picked.enabled.includes(s))
+  const allOn = enabled.length === applicable.length
+  const sec = enabled.includes('gain') && picked.gain === 'sec'
+  if (allOn && !sec) return {}
+  const out: Pick<RunRequest, 'steps' | 'gain_method' | 'sec_attenuation_db_m' | 'sec_max_gain_db' | 'sec_power'> = {}
+  if (!allOn) out.steps = STEP_NAMES.filter((s) => enabled.includes(s))
+  if (sec) {
+    out.gain_method = 'sec'
+    out.sec_attenuation_db_m = secNumber(picked.sec_attenuation_db_m, SEC_LIMITS.sec_attenuation_db_m.min, SEC_LIMITS.sec_attenuation_db_m.max, SEC_LIMITS.sec_attenuation_db_m.fallback)
+    out.sec_max_gain_db = secNumber(picked.sec_max_gain_db, SEC_LIMITS.sec_max_gain_db.min, SEC_LIMITS.sec_max_gain_db.max, SEC_LIMITS.sec_max_gain_db.fallback)
+    out.sec_power = secNumber(picked.sec_power, SEC_LIMITS.sec_power.min, SEC_LIMITS.sec_power.max, SEC_LIMITS.sec_power.fallback)
+  }
+  return out
 }
 
 export function buildRunForm(req: RunRequest): FormData {
@@ -112,6 +176,14 @@ export function buildRunForm(req: RunRequest): FormData {
   if (req.sampleId) form.append('sample_id', req.sampleId)
   form.append('mode', req.mode)
   if (Object.keys(req.metadata).length > 0) form.append('metadata', JSON.stringify(req.metadata))
+  // An empty list is meaningful (run no step); a missing field means every step.
+  if (req.steps != null) form.append('steps', JSON.stringify(req.steps))
+  if (req.gain_method === 'sec') {
+    form.append('gain_method', 'sec')
+    if (req.sec_attenuation_db_m != null) form.append('sec_attenuation_db_m', String(req.sec_attenuation_db_m))
+    if (req.sec_max_gain_db != null) form.append('sec_max_gain_db', String(req.sec_max_gain_db))
+    if (req.sec_power != null) form.append('sec_power', String(req.sec_power))
+  }
   return form
 }
 

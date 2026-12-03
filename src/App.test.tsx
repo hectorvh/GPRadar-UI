@@ -31,7 +31,22 @@ const SAMPLES: Sample[] = [
   { id: 'n', name: 'Missing store (gprMax)', kind: 'gprmax', default_mode: 'full', citation: '', description: '', has_stored_result: true },
 ]
 
-/** GET /samples/{id}/result: 's' answers, 'w' never does (still loading), anything else 404 (older API). */
+/** A catalog sample (featured: false). Included in GET /samples only when includeCatalog is set. */
+const CATALOG: Sample = {
+  id: 'c',
+  name: 'Catalog wall (gprMax)',
+  kind: 'gprmax',
+  default_mode: 'full',
+  citation: 'Warren et al. (2016)',
+  licence: 'CC BY 4.0',
+  source: 'gprMax',
+  description: 'A wall in dry sand',
+  featured: false,
+  has_stored_result: true,
+}
+let includeCatalog = false
+
+/** GET /samples/{id}/result: 's' and 'c' answer, 'w' never does (still loading), anything else 404 (older API). */
 const sampleResultCalls: string[] = []
 
 /** The api_version the mocked /health reports (2.0.0 shows εr, velocity switch and the offset). */
@@ -53,12 +68,12 @@ vi.mock('./lib/api', async (importOriginal) => {
     ...api,
     sampleResult: (id: string) => {
       sampleResultCalls.push(id)
-      if (id === 's') return Promise.resolve({ ...runResult20('stored.out'), run_id: 'stored-s' })
+      if (id === 's' || id === 'c') return Promise.resolve({ ...runResult20('stored.out'), run_id: `stored-${id}` })
       if (id === 'w') return new Promise<RunResponse>(() => {})
       return Promise.reject(new api.ApiError(404, 'not_found', 'Not Found'))
     },
     getHealth: async () => ({ status: 'ok', api_version: apiVersion, model: { repo: 'r', file: 'f', revision: 'abc', sha256: 's' } }),
-    getSamples: async () => SAMPLES,
+    getSamples: async () => (includeCatalog ? [...SAMPLES, CATALOG] : SAMPLES),
     postRun: (req: RunRequest) => new Promise<RunResponse>((finish) => runs.push({ req, finish })),
   }
 })
@@ -94,6 +109,7 @@ async function finishRun(n: number, r: RunResponse = runResult(`utility_${n}.png
 const rerun = () => act(async () => void window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true })))
 
 beforeEach(async () => {
+  includeCatalog = false
   db.analyses = new Map([[legacy.id, structuredClone(legacy)]])
   db.projects = new Map()
   runs.length = 0
@@ -625,5 +641,213 @@ describe('stored sample results (API 2.1)', () => {
     await rerun()
     expect(runs).toHaveLength(1)
     expect(runs[0].req).toMatchObject({ sampleId: 's', mode: 'full', metadata: { frequency_mhz: 250 } })
+  })
+})
+
+describe('add catalog samples', () => {
+  const opened: HTMLDialogElement[] = []
+
+  async function remount() {
+    act(() => root.unmount())
+    root = createRoot(host)
+    await act(async () => root.render(<App />))
+    for (let i = 0; i < 4; i++) await settle()
+  }
+
+  const navNames = () =>
+    [...document.querySelectorAll<HTMLButtonElement>('nav .proj.sample')].map((b) => b.querySelector('span')?.textContent ?? '')
+  const homeNames = () => [...document.querySelectorAll<HTMLButtonElement>('main .sample-card')].map((b) => b.textContent ?? '')
+  const samplesCount = () =>
+    [...document.querySelectorAll('.sec-head')].find((h) => h.querySelector('.sec-title')?.textContent === 'Samples')?.querySelector('.sec-count')?.textContent
+  const addButton = () => document.querySelector<HTMLButtonElement>('button[aria-label="Add samples"]')
+  const openDialog = async () => {
+    expect(addButton()).not.toBeNull()
+    await act(async () => addButton()!.click())
+  }
+
+  beforeEach(async () => {
+    includeCatalog = true
+    opened.length = 0
+    // jsdom has <dialog> without showModal() / close(): the attribute and the close event are enough here.
+    HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
+      this.setAttribute('open', '')
+      opened.push(this)
+    }
+    HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
+      if (!this.hasAttribute('open')) return
+      this.removeAttribute('open')
+      this.dispatchEvent(new Event('close'))
+    }
+    await remount()
+  })
+
+  afterEach(() => {
+    includeCatalog = false
+  })
+
+  it('hides + when the API lists no catalog samples', async () => {
+    includeCatalog = false
+    await remount()
+    expect(addButton()).toBeNull()
+    expect(navNames().some((n) => n.includes('Catalog wall'))).toBe(false)
+  })
+
+  it('adding one shows it after the featured samples, in the list and on Home, and counts it', async () => {
+    const before = Number(samplesCount())
+    expect(navNames().some((n) => n.includes('Catalog wall'))).toBe(false)
+    expect(homeNames().some((n) => n.includes('Catalog wall'))).toBe(false)
+    await openDialog()
+    const dialog = opened.at(-1)!
+    expect(dialog.querySelector('h2')?.textContent).toBe('Add samples')
+    expect(dialog.textContent).toContain('Catalog wall (gprMax)')
+    expect(dialog.textContent).toContain('Simulated · gprMax')
+    expect(dialog.textContent).toContain('A wall in dry sand')
+    expect(dialog.textContent).toContain('Warren et al. (2016)')
+    expect(dialog.textContent).toContain('CC BY 4.0')
+    const add = [...dialog.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'Add')!
+    await act(async () => add.click())
+    expect(navNames().at(-1)).toContain('Catalog wall')
+    expect(homeNames().at(-1)).toContain('Catalog wall')
+    expect(Number(samplesCount())).toBe(before + 1)
+    // featured samples have no remove; the added one does (nav and Home)
+    expect(document.querySelector('button[aria-label="Remove Utility (Mendeley)"]')).toBeNull()
+    expect(document.querySelectorAll('button[aria-label="Remove Catalog wall (gprMax)"]')).toHaveLength(2)
+    // picking it shows the stored result and starts no run
+    sampleResultCalls.length = 0
+    await chooseSample('Catalog wall')
+    await settle()
+    expect(sampleResultCalls).toEqual(['c'])
+    expect(runs).toHaveLength(0)
+    expect(document.getElementById('viewer')).not.toBeNull()
+  })
+
+  it('remove takes it out of the list and off Home', async () => {
+    await openDialog()
+    const add = [...opened.at(-1)!.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'Add')!
+    await act(async () => add.click())
+    const remove = document.querySelector<HTMLButtonElement>('nav button[aria-label="Remove Catalog wall (gprMax)"]')!
+    await act(async () => remove.click())
+    expect(navNames().some((n) => n.includes('Catalog wall'))).toBe(false)
+    expect(homeNames().some((n) => n.includes('Catalog wall'))).toBe(false)
+  })
+
+  it('an added sample is still listed after a reload', async () => {
+    await openDialog()
+    const add = [...opened.at(-1)!.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'Add')!
+    await act(async () => add.click())
+    expect(JSON.parse(localStorage.getItem('gpradar-settings') ?? '{}').addedSamples).toEqual(['c'])
+    await remount()
+    expect(navNames().some((n) => n.includes('Catalog wall'))).toBe(true)
+    expect(homeNames().some((n) => n.includes('Catalog wall'))).toBe(true)
+  })
+
+  it('the dialog is a modal (focus trap) and Escape closes it; empty once every catalog sample is added', async () => {
+    await openDialog()
+    const dialog = opened.at(-1)!
+    expect(dialog.hasAttribute('open')).toBe(true)
+    expect(opened.filter((d) => d.querySelector('h2')?.textContent === 'Add samples').length).toBeGreaterThan(0)
+    const add = [...dialog.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'Add')!
+    await act(async () => add.click())
+    expect(dialog.textContent).toContain('All available samples are already in your list.')
+    await act(async () => {
+      dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    })
+    expect(dialog.hasAttribute('open')).toBe(false)
+  })
+})
+
+describe('processing steps (API 2.0)', () => {
+  const plain: Analysis = {
+    id: 'plain',
+    name: 'Plain scan',
+    createdAt: 2,
+    updatedAt: 2,
+    pinned: false,
+    archived: false,
+    projectId: null,
+    source: { kind: 'gprmax', label: 'plain.out', sampleId: null },
+    mode: 'full',
+    threshold: 0.25,
+    result: runResult20('plain.out'),
+  }
+  const stepBox = (name: string) => document.querySelector<HTMLInputElement>(`aside [aria-label="Processing steps"] input[aria-label="${name}"]`)
+  async function setSec(aria: string, value: string) {
+    const el = document.querySelector<HTMLInputElement>(`aside input[aria-label="${aria}"]`)
+    expect(el).not.toBeNull()
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(el, value)
+      el!.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+  }
+
+  beforeEach(async () => {
+    apiVersion = '2.0.0'
+    db.analyses.set(plain.id, structuredClone(plain))
+    act(() => root.unmount())
+    root = createRoot(host)
+    await act(async () => root.render(<App />))
+    for (let i = 0; i < 4; i++) await settle()
+  })
+  afterEach(() => {
+    apiVersion = '1.1.1'
+  })
+
+  it('sends no steps field when every step is ticked and gain is AGC', async () => {
+    await chooseSample('400 MHz')
+    await act(async () => panelButton('1 · Run processing')!.click())
+    expect(runs[0].req.sampleId).toBe('g')
+    expect(runs[0].req.steps).toBeUndefined()
+    expect(runs[0].req.gain_method).toBeUndefined()
+    expect(runs[0].req.sec_attenuation_db_m).toBeUndefined()
+  })
+
+  it('a re-run sends only the steps that are still ticked', async () => {
+    await chooseSample('400 MHz')
+    await act(async () => stepBox('Dewow')!.click())
+    await act(async () => stepBox('Background removal')!.click())
+    await act(async () => panelButton('1 · Run processing')!.click())
+    expect(runs[0].req.steps).toEqual(['time_zero', 'bandpass', 'gain'])
+    expect(runs[0].req.gain_method).toBeUndefined()
+  })
+
+  it('sends the SEC values only while SEC is selected and Gain is ticked', async () => {
+    await chooseSample('400 MHz')
+    await act(async () => panelButton('SEC')!.click())
+    const panel = document.querySelector('aside.inputpanel')
+    expect(panel?.textContent).toContain('The detector was trained on AGC-style images; SEC was validated on few scenes.')
+    await setSec('SEC attenuation (dB/m)', '4')
+    await act(async () => panelButton('1 · Run processing')!.click())
+    expect(runs[0].req.steps).toBeUndefined()
+    expect(runs[0].req).toMatchObject({ gain_method: 'sec', sec_attenuation_db_m: 4, sec_max_gain_db: 60, sec_power: 1 })
+
+    await finishRun(0, runResult20('sec.out'))
+    await act(async () => stepBox('Gain')!.click())
+    expect(panelButton('SEC')!.disabled).toBe(true)
+    expect(panelButton('AGC')!.disabled).toBe(true)
+    expect(document.querySelector<HTMLInputElement>('aside input[aria-label="SEC attenuation (dB/m)"]')!.disabled).toBe(true)
+    expect(document.querySelector<HTMLInputElement>('aside input[aria-label="SEC attenuation (dB/m)"]')!.value).toBe('4')
+    await act(async () => panelButton('1 · Run processing')!.click())
+    expect(runs[1].req.steps).toEqual(['time_zero', 'dewow', 'background', 'bandpass'])
+    expect(runs[1].req.gain_method).toBeUndefined()
+    expect(runs[1].req.sec_attenuation_db_m).toBeUndefined()
+  })
+
+  it('an old analysis without steps opens with every step ticked', async () => {
+    const open = [...document.querySelectorAll<HTMLButtonElement>('button.proj-open')].find((b) => b.textContent?.includes('Plain scan'))
+    expect(open).toBeDefined()
+    await act(async () => open!.click())
+    const ticked = [...document.querySelectorAll<HTMLInputElement>('aside [aria-label="Processing steps"] input[type="checkbox"]')]
+    expect(ticked.map((b) => b.getAttribute('aria-label'))).toEqual(['Time zero', 'Dewow', 'Background removal', 'Band-pass', 'Gain'])
+    expect(ticked.every((b) => b.checked && !b.disabled)).toBe(true)
+  })
+
+  it('keeps the Preprocessing tab and the sidebar on the same choice', async () => {
+    await chooseSample('400 MHz')
+    await act(async () => panelButton('1 · Run processing')!.click())
+    await finishRun(0, runResult20('sim.out'))
+    const dewow = [...document.querySelectorAll<HTMLInputElement>('input[aria-label="Dewow"]')]
+    expect(dewow).toHaveLength(2)
+    await act(async () => dewow[0].click())
+    expect(dewow.every((b) => !b.checked)).toBe(true)
   })
 })

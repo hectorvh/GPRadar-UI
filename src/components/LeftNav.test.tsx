@@ -23,7 +23,7 @@ afterEach(() => {
   host.remove()
 })
 
-function render(variant: 'column' | 'drawer', counts = { projects: 0, analyses: 0 }) {
+function render(variant: 'column' | 'drawer', counts = { projects: 0, analyses: 0 }, onAddSamples?: () => void) {
   const onNewAnalysis = vi.fn()
   const onNewProject = vi.fn()
   act(() =>
@@ -36,6 +36,7 @@ function render(variant: 'column' | 'drawer', counts = { projects: 0, analyses: 
         onPickSample={() => {}}
         onNewAnalysis={onNewAnalysis}
         onNewProject={onNewProject}
+        onAddSamples={onAddSamples}
         onHide={() => {}}
         onSignIn={() => {}}
         onSettings={() => {}}
@@ -74,6 +75,24 @@ describe('LeftNav section actions', () => {
     const analyses = sectionHead('Analyses')!.querySelector('button.sec-action')!
     expect(analyses.className).toBe(projects.className)
     expect(analyses.innerHTML).toBe(projects.innerHTML)
+  })
+
+  it('has no Samples + unless catalog samples are offered', () => {
+    render('column')
+    expect(sectionHead('Samples')?.querySelector('button.sec-action')).toBeNull()
+  })
+
+  it('the Samples + matches Projects (Add samples)', () => {
+    const onAddSamples = vi.fn()
+    render('column', { projects: 0, analyses: 0 }, onAddSamples)
+    const samples = sectionHead('Samples')!.querySelector<HTMLButtonElement>('button.sec-action')!
+    const projects = sectionHead('Projects')!.querySelector('button.sec-action')!
+    expect(samples.getAttribute('aria-label')).toBe('Add samples')
+    expect(samples.title).toBe('Add samples')
+    expect(samples.className).toBe(projects.className)
+    expect(samples.innerHTML).toBe(projects.innerHTML)
+    act(() => samples.click())
+    expect(onAddSamples).toHaveBeenCalledTimes(1)
   })
 })
 

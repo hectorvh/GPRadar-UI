@@ -5,6 +5,7 @@ import { sourceKind, type Source } from '../lib/source'
 import type { InputKind, MetadataField, Mode } from '../lib/types'
 import { MetadataForm } from './MetadataForm'
 import { ModeToggle } from './ModeToggle'
+import { StepsSlot } from './StepChecklist'
 import type { RunSteps } from '../lib/runSteps'
 import { RunButtons } from './RunButtons'
 
@@ -28,9 +29,9 @@ interface SetupProps {
   modelRevision: string | null
   /** The shown result's metadata: prefilled values and their source badges. */
   shownMeta: ShownMeta | null
-  /** Set while a result is shown: Reset goes back to its mode and values once something changed. */
+  /** Set while a result is shown: Reset goes back to its mode, steps and values once something changed. */
   rerun?: {
-    /** Mode or a metadata value differs from the shown result. */
+    /** Mode, a processing step or a metadata value differs from the shown result. */
     changed: boolean
     /** Back to the shown result's mode and values. */
     onReset: () => void
@@ -117,6 +118,8 @@ export function SetupFields(p: SetupProps) {
             Applies to every selected B-scan{p.batch.kind === null && p.batch.count > 1 ? ' (they mix images and raw records)' : ''}
           </p>
         )}
+        {/* One analysis only. A project batch still uses the server's default steps. */}
+        {!p.batch && <StepsSlot />}
       </div>
 
       <MetadataForm

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { runResult } from './fixtures'
+import { DEFAULT_STEP_CHOICE } from './types'
 import {
   analysesOf,
   analysesToPrune,
@@ -69,6 +70,14 @@ describe('single runs and samples', () => {
     expect(sameSetup(first, edited)).toBe(false)
     expect(sameSetup(first, { mode: 'full', metadata: {} })).toBe(false)
     expect(sameSetup(edited, { mode: 'detector', metadata: { frequency_mhz: 400 } })).toBe(false)
+  })
+
+  it('treats a missing step choice as every step and AGC', () => {
+    const base: RunSetup = { mode: 'full', metadata: {} }
+    expect(sameSetup(base, { ...base, steps: DEFAULT_STEP_CHOICE })).toBe(true)
+    expect(sameSetup(base, { ...base, steps: { ...DEFAULT_STEP_CHOICE, enabled: ['dewow', 'gain'] } })).toBe(false)
+    expect(sameSetup(base, { ...base, steps: { ...DEFAULT_STEP_CHOICE, gain: 'sec' } })).toBe(false)
+    expect(sameSetup(base, { ...base, steps: { ...DEFAULT_STEP_CHOICE, sec_attenuation_db_m: '4' } })).toBe(false)
   })
 
   it('does not save a sample run with the setup it was first run with', () => {

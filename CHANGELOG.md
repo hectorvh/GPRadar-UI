@@ -31,6 +31,8 @@
   the *Prototype* label on its own line.
 - Setup panel in the project window: mode and metadata for the next B-scans
   added to the project, and *Add B-scans*.
+- **+** in Samples: add more samples from the GPRadar repository, each with a
+  stored result.
 
 ### Changed
 - Picking a sample shows its stored result at once (API 2.1); edit the setup

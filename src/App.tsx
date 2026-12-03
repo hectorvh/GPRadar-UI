@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ActionBar } from './components/ActionBar'
+import { AddSamplesDialog } from './components/AddSamplesDialog'
 import { AuthDialog } from './components/AuthDialog'
 import { BottomSheet } from './components/BottomSheet'
 import { DetectionCards } from './components/DetectionCards'
@@ -25,9 +26,10 @@ import { StatusBanner } from './components/StatusBanner'
 import { TopBar } from './components/TopBar'
 import { UploadDrop } from './components/UploadDrop'
 import type { Stage } from './components/StageTabs'
+import { StepsProvider, type StepsControl } from './components/StepChecklist'
 import { Viewer } from './components/Viewer'
 import { useBackend, useSamples } from './hooks/useBackend'
-import { sampleResult } from './lib/api'
+import { processingFields, sampleResult } from './lib/api'
 import { useBatch, type QueueItem } from './hooks/useBatch'
 import { useBreakpoint } from './hooks/useBreakpoint'
 import { useLibrary } from './hooks/useLibrary'
@@ -40,7 +42,7 @@ import { TABLET_PANEL_W } from './lib/breakpoints'
 import { detectionsToCsv, downloadBlob, exportFilename } from './lib/csv'
 import { THRESHOLD_DEFAULT, filterByThreshold } from './lib/detections'
 import { annotatedPng } from './lib/exportPng'
-import { analysesOf, editedSampleName, independentAnalyses, newId, nextName, singleRunOutcome, type Analysis, type Project, type RunSetup } from './lib/library'
+import { analysesOf, editedSampleName, independentAnalyses, newId, nextName, sameSteps, singleRunOutcome, type Analysis, type Project, type RunSetup } from './lib/library'
 import { nextStep, type RunSteps } from './lib/runSteps'
 import {
   EMPTY_META,
@@ -55,9 +57,9 @@ import {
 } from './lib/metadata'
 import { SHOW_MPHIL_BANNER } from './lib/mphil'
 import { projectZip } from './lib/projectZip'
-import { allowedMode } from './lib/settings'
+import { allowedMode, bindRemoveAddedSample, isCatalogSample, listedSamples, withAddedSample, withoutAddedSample } from './lib/settings'
 import { kindLabel, sourceKind, sourceTitle, type Source } from './lib/source'
-import { METADATA_FIELDS, type Detection, type InputKind, type MetadataField, type Mode, type RunResponse, type Sample } from './lib/types'
+import { copyStepChoice, DEFAULT_STEP_CHOICE, METADATA_FIELDS, type Detection, type InputKind, type MetadataField, type Mode, type RunResponse, type Sample, type StepChoice } from './lib/types'
 import { validateFile } from './lib/validate'
 
 type Selection = { runId: string; id: number; from: 'box' | 'row' }
@@ -65,7 +67,7 @@ type Selection = { runId: string; id: number; from: 'box' | 'row' }
 type ItemKey = string
 
 /** Run button tooltip over a sample's stored result whose setup is unchanged (API 2.1). */
-const STORED_TITLE = 'This is the stored result for this setup: change the mode or a value to run again'
+const STORED_TITLE = 'This is the stored result for this setup: change the mode, a step or a value to run again'
 
 export default function App() {
   const { theme, toggle: toggleTheme } = useTheme()
@@ -75,6 +77,11 @@ export default function App() {
   const samples = useSamples(ready)
   const lib = useLibrary()
   const { settings, update: updateSettings } = useSettings()
+  // Home cards (inside EmptyState) remove an added sample through this.
+  useEffect(() => {
+    bindRemoveAddedSample((id) => updateSettings(withoutAddedSample(settings, id)))
+    return () => bindRemoveAddedSample(null)
+  }, [settings, updateSettings])
   const bp = useBreakpoint()
   const phone = bp === 'phone'
   const desktop = bp === 'desktop'
@@ -104,7 +111,8 @@ export default function App() {
   const [meta, setMeta] = useState<MetaStrings>(EMPTY_META)
   const [metaOpen, setMetaOpen] = useState(true)
   /** Mode and metadata of the result on screen: the form is prefilled from it, and edits are compared to it. */
-  const [shownSetup, setShownSetup] = useState<{ mode: Mode; meta: ShownMeta } | null>(null)
+  const [shownSetup, setShownSetup] = useState<{ mode: Mode; meta: ShownMeta; steps: StepChoice } | null>(null)
+  const [stepChoice, setStepChoice] = useState<StepChoice>(() => copyStepChoice())
   /** Which of εr and velocity the form edits and sends (API 2.0; the other is derived). */
   const [pair, setPair] = useState<PairField>('eps_r')
   const [sel, setSel] = useState<Selection | null>(null)
@@ -117,6 +125,8 @@ export default function App() {
   // True on Home; false once the user starts a new analysis (the empty analysis screen).
   const [landing, setLanding] = useState(true)
   const [dialog, setDialog] = useState<'auth' | 'info' | 'settings' | null>(null)
+  /** Catalog samples (featured: false) the user can add to this browser. */
+  const [addSamplesOpen, setAddSamplesOpen] = useState(false)
 
   /** Open project window (main column), or null. */
   const [projectViewId, setProjectViewId] = useState<string | null>(null)
@@ -173,11 +183,13 @@ export default function App() {
   const current = result && sel?.runId === result.run_id ? sel : null
   const selectedId = current ? current.id : topId
 
-  /** Prefill the setup from a result on screen: its mode and the metadata values it used, panel open. */
-  const showSetupOf = (r: RunResponse, m: Mode) => {
+  /** Prefill the setup from a result on screen: its mode, steps and the metadata values it used, panel open. */
+  const showSetupOf = (r: RunResponse, m: Mode, stepsChoice: StepChoice = DEFAULT_STEP_CHOICE) => {
     const sm = shownMeta(r.metadata)
-    setShownSetup({ mode: m, meta: sm })
+    const steps = copyStepChoice(stepsChoice)
+    setShownSetup({ mode: m, meta: sm, steps })
     setMeta(sm.strings)
+    setStepChoice(steps)
     setMetaOpen(true)
   }
 
@@ -197,7 +209,7 @@ export default function App() {
     const typed = userMeta(meta, shownSetup?.meta ?? null)
     const strings = { ...sm.strings }
     for (const f of METADATA_FIELDS) if (typed[f].trim() !== '') strings[f] = typed[f]
-    setShownSetup({ mode: s.default_mode, meta: sm })
+    setShownSetup({ mode: s.default_mode, meta: sm, steps: copyStepChoice() })
     setMeta(strings)
     setMetaOpen(true)
   }
@@ -211,6 +223,7 @@ export default function App() {
     forgetShown()
     setSource(null)
     setMode('full')
+    setStepChoice(copyStepChoice())
     setName(null)
     setAnalysisId(null)
     setRenamingTitle(false)
@@ -249,11 +262,12 @@ export default function App() {
       // Full pipeline: this is Run processing; the detections wait for Run detection.
       setDetected(runMode !== 'full')
       setStage(runMode === 'full' ? 'preprocessing' : 'detections')
-      const base = { mode: runMode, metadata: metaValues }
-      lastSetup.current = base
+      const fields = processingFields(stepChoice, sourceKind(src), runMode, backend.supportsCircles)
+      lastSetup.current = { mode: runMode, metadata: metaValues, steps: stepChoice }
+      const base = { mode: runMode, metadata: metaValues, ...fields }
       run.run(src.type === 'sample' ? { ...base, sampleId: src.sample.id } : { ...base, file: src.file }, sourceKind(src))
     },
-    [metaInvalid, metaValues, run, settings],
+    [metaInvalid, metaValues, run, settings, stepChoice, backend.supportsCircles],
   )
 
   const pickSample = (s: Sample) => {
@@ -267,6 +281,7 @@ export default function App() {
     setName(null)
     setSource(src)
     setMode(s.default_mode)
+    setStepChoice(copyStepChoice())
     setFileError(null)
     setChecking(false)
     run.reset()
@@ -295,11 +310,12 @@ export default function App() {
    * run, so an edited re-run is saved as "<sample name> (edited)".
    */
   const showStoredResult = (r: RunResponse) => {
-    showSetupOf(r, r.mode)
+    const steps = copyStepChoice()
+    showSetupOf(r, r.mode, steps)
     setMode(r.mode)
     setDetected(true)
     setStage('detections')
-    firstSampleSetup.current = { mode: r.mode, metadata: {} }
+    firstSampleSetup.current = { mode: r.mode, metadata: {}, steps }
     lastSetup.current = null
     run.show(r)
   }
@@ -325,6 +341,7 @@ export default function App() {
     setAnalysisId(null)
     setSource({ type: 'file', file, kind: v.kind })
     setMode(v.kind === 'image' ? 'detector' : 'full')
+    setStepChoice(copyStepChoice())
   }
 
   const analysisFrom = (
@@ -333,6 +350,7 @@ export default function App() {
     sampleId: string | null,
     projectId: string | null,
     analysisName: string,
+    stepsChoice?: StepChoice,
   ): Analysis => {
     const now = Date.now()
     return {
@@ -345,18 +363,20 @@ export default function App() {
       projectId,
       source: { kind: r.input.kind, label, sampleId },
       mode: r.mode,
+      ...(stepsChoice ? { steps: copyStepChoice(stepsChoice) } : {}),
       threshold,
       result: r,
     }
   }
 
   // A finished single run becomes an analysis (or updates the one it re-ran). A bundled
-  // sample is only shown, unless it is re-run with an edited mode or metadata.
+  // sample is only shown, unless it is re-run with an edited mode, metadata or step choice.
   useEffect(() => {
     onRunDone.current = (r: RunResponse) => {
-      showSetupOf(r, r.mode)
+      const sent = lastSetup.current?.steps ?? copyStepChoice()
+      showSetupOf(r, r.mode, sent)
       const sample = source?.type === 'sample' ? source.sample : null
-      const setup = lastSetup.current ?? { mode: r.mode, metadata: {} }
+      const setup = lastSetup.current ?? { mode: r.mode, metadata: {}, steps: sent }
       const outcome = singleRunOutcome({
         analysisId: analysisId && lib.getAnalysis(analysisId) ? analysisId : null,
         sampleId: sample?.id ?? null,
@@ -364,7 +384,7 @@ export default function App() {
         firstSampleSetup: firstSampleSetup.current,
       })
       if (outcome.kind === 'update') {
-        lib.updateAnalysis(outcome.id, { result: r, mode: r.mode, threshold })
+        lib.updateAnalysis(outcome.id, { result: r, mode: r.mode, threshold, steps: copyStepChoice(sent) })
         return
       }
       if (outcome.kind === 'skip') {
@@ -373,7 +393,7 @@ export default function App() {
       }
       const label = source ? sourceTitle(source) : r.input.filename
       const analysisName = outcome.editedSample && sample ? editedSampleName(sample.name) : (name ?? label)
-      const a = analysisFrom(r, label, sample?.id ?? null, null, analysisName)
+      const a = analysisFrom(r, label, sample?.id ?? null, null, analysisName, sent)
       lib.saveAnalysis(a)
       setAnalysisId(a.id)
       if (outcome.editedSample) setName(analysisName)
@@ -408,7 +428,7 @@ export default function App() {
     setAnalysisId(id)
     setName(a.name)
     setMode(a.mode)
-    showSetupOf(a.result, a.mode)
+    showSetupOf(a.result, a.mode, a.steps ?? DEFAULT_STEP_CHOICE)
     setThreshold(a.threshold)
     setDetected(true)
     setStage('detections')
@@ -671,9 +691,20 @@ export default function App() {
     if (source && !busy) startRun(source, mode)
   }, [source, busy, startRun, mode])
 
-  // The setup differs from the result on screen (mode or a metadata value): the result is stale.
-  const setupChanged = !!result && !!shownSetup && (mode !== shownSetup.mode || metaChanged(meta, shownSetup.meta))
+  // The setup differs from the result on screen (mode, a step or a metadata value): the result is stale.
+  const setupChanged = !!result && !!shownSetup && (mode !== shownSetup.mode || metaChanged(meta, shownSetup.meta) || !sameSteps(stepChoice, shownSetup.steps))
   const fullMode = allowedMode(mode, settings) === 'full'
+  const stepsControl: StepsControl = useMemo(
+    () => ({
+      choice: stepChoice,
+      onChange: setStepChoice,
+      kind: source ? sourceKind(source) : (result?.input.kind ?? null),
+      mode: fullMode ? 'full' : 'detector',
+      supportsSteps: backend.supportsCircles,
+      processing: result?.processing ?? null,
+    }),
+    [stepChoice, source, result, fullMode, backend.supportsCircles],
+  )
   const processedReady = !!result && result.mode === 'full' && !detected && !setupChanged && !busy
   // Re-running the same input is allowed at any time (same or changed setup), except over a stored
   // result (API 2.1) with its detections shown: the same setup would give the same result, so Run
@@ -778,6 +809,16 @@ export default function App() {
           : 'Saved · gprMax'
   const topKey: ItemKey | null = viewedProject ? `p:${viewedProject.id}` : draft ? null : analysisId ? `a:${analysisId}` : null
 
+  // Featured samples, then catalog samples added in this browser. The full list stays in `samples`
+  // (an opened analysis can still find a sample that was later removed).
+  const shownSamples = useMemo(() => {
+    if (samples.status !== 'ok') return samples
+    return { status: 'ok' as const, samples: listedSamples(samples.samples, settings.addedSamples) }
+  }, [samples, settings.addedSamples])
+  const hasCatalog = samples.status === 'ok' && samples.samples.some(isCatalogSample)
+  const catalogToAdd =
+    samples.status === 'ok' ? samples.samples.filter((s) => isCatalogSample(s) && !settings.addedSamples.includes(s.id)) : []
+
   const nav = {
     library: lib.state,
     current: { projectId: projectViewId ?? draft?.projectId ?? currentAnalysis?.projectId ?? null, analysisId },
@@ -790,7 +831,7 @@ export default function App() {
   // Side menu actions that leave the menu also close the drawer (phones, tablets).
   const closeDrawer = () => setDrawerOpen(false)
   const leftNavProps = {
-    samples,
+    samples: shownSamples,
     // A sample run is not an analysis: the sample is what is highlighted (until an edited re-run is saved).
     activeSampleId: !projectViewId && !draft && !analysisId && source?.type === 'sample' ? source.sample.id : null,
     onPickSample: (s: Sample) => {
@@ -805,6 +846,13 @@ export default function App() {
       closeDrawer()
       newProject()
     },
+    onAddSamples: hasCatalog
+      ? () => {
+          closeDrawer()
+          setAddSamplesOpen(true)
+        }
+      : undefined,
+    onRemoveAdded: (id: string) => updateSettings(withoutAddedSample(settings, id)),
     onSignIn: () => {
       closeDrawer()
       setDialog('auth')
@@ -896,6 +944,7 @@ export default function App() {
             onReset: () => {
               setMeta(shownSetup.meta.strings)
               setMode(shownSetup.mode)
+              setStepChoice(copyStepChoice(shownSetup.steps))
             },
           }
         : null,
@@ -917,6 +966,7 @@ export default function App() {
   const deletingCount = deleting?.kind === 'project' && deleting.item && libOk ? analysesOf(libOk.analyses, deleting.item.id).length : 0
 
   return (
+    <StepsProvider value={stepsControl}>
     <div className={'app layout-' + bp}>
       {desktop && panels.leftOpen && (
         <>
@@ -1003,7 +1053,7 @@ export default function App() {
             ) : home ? (
               <EmptyState
                 showSamples={settings.showSamples}
-                samples={samples}
+                samples={shownSamples}
                 onPickSample={pickSample}
                 onFile={pickFile}
                 infoInPanel={!phone}
@@ -1221,6 +1271,12 @@ export default function App() {
         </div>
       </Dialog>
 
+      <AddSamplesDialog
+        open={addSamplesOpen}
+        onClose={() => setAddSamplesOpen(false)}
+        samples={catalogToAdd}
+        onAdd={(s) => updateSettings(withAddedSample(settings, s.id))}
+      />
       <AuthDialog open={dialog === 'auth'} onClose={() => setDialog(null)} />
       <InfoDialog open={dialog === 'info'} onClose={() => setDialog(null)} />
       <SettingsDialog
@@ -1231,5 +1287,6 @@ export default function App() {
         account={currentAccount()}
       />
     </div>
+    </StepsProvider>
   )
 }
