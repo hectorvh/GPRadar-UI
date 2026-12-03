@@ -6,13 +6,16 @@ interface Props {
   slow: boolean
   onRetryBackend: () => void
   run: Pick<RunState, 'status' | 'retrying' | 'error'>
-  warnings: string[]
   /** Client-side problem (e.g. PNG export failed). */
   notice?: string | null
 }
 
-/** Wake-up, busy-retry, error and API warning messages above the viewer. */
-export function StatusBanner({ backend, slow, onRetryBackend, run, warnings, notice }: Props) {
+/**
+ * What needs attention before a result, at the top of the main column: a client notice, the
+ * server waking or down, busy-retry and the run error. The run's own notes (result.warnings)
+ * are ResultNotes, at the end of the results.
+ */
+export function StatusBanner({ backend, slow, onRetryBackend, run, notice }: Props) {
   const items = []
   if (notice) {
     items.push(
@@ -58,18 +61,6 @@ export function StatusBanner({ backend, slow, onRetryBackend, run, warnings, not
       </p>,
     )
   }
-  if (warnings.length > 0) {
-    items.push(
-      <div key="warnings" className="note" role="status">
-        <ul style={{ margin: 0, paddingLeft: 18 }}>
-          {warnings.map((w, i) => (
-            <li key={i}>{w}</li>
-          ))}
-        </ul>
-      </div>,
-    )
-  }
-
   if (items.length === 0) return null
   return <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>{items}</div>
 }

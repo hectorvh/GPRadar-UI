@@ -1,30 +1,43 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ActionBar } from './components/ActionBar'
+import { AddSamplesDialog } from './components/AddSamplesDialog'
 import { AuthDialog } from './components/AuthDialog'
+import { BottomNav, type NavItemId } from './components/BottomNav'
 import { BottomSheet } from './components/BottomSheet'
-import { DetectionCards } from './components/DetectionCards'
+import { PipeLocation } from './components/CircleOverlay'
+import { DetectionCards, PipeCards } from './components/DetectionCards'
 import { DetectionsTable } from './components/DetectionsTable'
 import { Dialog } from './components/Dialog'
 import { Drawer } from './components/Drawer'
 import { EmptyState } from './components/EmptyState'
-import { AnalysisIcon, ArchiveIcon, DownloadIcon, MoveIcon, PencilIcon, PinIcon, ShareIcon, TrashIcon } from './components/icons'
+import { RunButtons } from './components/RunButtons'
+import { HomePanel } from './components/HomePanel'
+import { PrototypeBanner } from './components/MphilIntro'
+import { AnalysisIcon, ArchiveIcon, DownloadIcon, ExitFullscreenIcon, MoveIcon, PencilIcon, PinIcon, ShareIcon, TrashIcon } from './components/icons'
 import { InfoDialog } from './components/InfoDialog'
+import { NavPage } from './components/NavPage'
 import { InputPanel, SetupFields } from './components/InputPanel'
 import { ItemMenu, type MenuItem } from './components/ItemMenu'
-import { LeftNav } from './components/LeftNav'
+import { LeftNav, type NavSectionId } from './components/LeftNav'
 import { AnalysesNav, ProjectsNav } from './components/LibraryNav'
 import { MoveDialog } from './components/MoveDialog'
 import { NewAnalysisView, type DraftItem } from './components/NewAnalysisView'
 import { ProjectView } from './components/ProjectView'
 import { ResizeHandle } from './components/ResizeHandle'
 import { SettingsDialog } from './components/SettingsDialog'
+import { ResultNotes } from './components/ResultNotes'
 import { StatusBanner } from './components/StatusBanner'
 import { TopBar } from './components/TopBar'
 import { UploadDrop } from './components/UploadDrop'
-import type { Stage } from './components/StageTabs'
+import { migrationChoice, migrationTabTitle } from './components/MigrationView'
+import { PipeTable, pipeTabReason } from './components/PipeTable'
+import { MigrationTabProvider, PipeTabProvider, type Stage } from './components/StageTabs'
+import { StepsProvider, type StepsControl } from './components/StepChecklist'
 import { Viewer } from './components/Viewer'
 import { useBackend, useSamples } from './hooks/useBackend'
+import { defaultGain, processingFields, sampleResult } from './lib/api'
 import { useBatch, type QueueItem } from './hooks/useBatch'
+import { useFullscreen } from './hooks/useFullscreen'
 import { useBreakpoint } from './hooks/useBreakpoint'
 import { useLibrary } from './hooks/useLibrary'
 import { usePanels } from './hooks/usePanels'
@@ -33,20 +46,40 @@ import { useSettings } from './hooks/useSettings'
 import { useTheme } from './hooks/useTheme'
 import { currentAccount } from './lib/auth'
 import { TABLET_PANEL_W } from './lib/breakpoints'
-import { detectionsToCsv, downloadBlob, exportFilename } from './lib/csv'
+import { csvContext, detectionsToCsv, downloadBlob, exportFilename } from './lib/csv'
 import { THRESHOLD_DEFAULT, filterByThreshold } from './lib/detections'
 import { annotatedPng } from './lib/exportPng'
-import { analysesOf, editedSampleName, newId, nextName, singleRunOutcome, type Analysis, type Project, type RunSetup } from './lib/library'
-import { EMPTY_META, metaChanged, parseMetadata, shownMeta, userMeta, type MetaStrings, type ShownMeta } from './lib/metadata'
+import { analysesOf, editedSampleName, independentAnalyses, newId, nextName, sameSteps, savedOutputs, singleRunOutcome, type Analysis, type Project, type RunSetup } from './lib/library'
+import { holdsDepth, holdsPipes, nextStep, type RunSteps } from './lib/runSteps'
+import {
+  EMPTY_META,
+  metaChanged,
+  parseMetadata,
+  sampleMeta,
+  shownMeta,
+  userMeta,
+  type MetaStrings,
+  type PairField,
+  type ShownMeta,
+} from './lib/metadata'
+import { SHOW_MPHIL_BANNER } from './lib/mphil'
 import { projectZip } from './lib/projectZip'
-import { allowedMode } from './lib/settings'
+import { allowedMode, bindRemoveAddedSample, isCatalogSample, listedSamples, withAddedSample, withoutAddedSample } from './lib/settings'
 import { kindLabel, sourceKind, sourceTitle, type Source } from './lib/source'
-import type { Detection, InputKind, MetaField, Mode, RunResponse, Sample } from './lib/types'
+import { copyStepChoice, METADATA_FIELDS, type Detection, type GainMethod, type InputKind, type MetadataField, type Mode, type OutputChoice, type RunResponse, type Sample, type StepChoice } from './lib/types'
 import { validateFile } from './lib/validate'
 
 type Selection = { runId: string; id: number; from: 'box' | 'row' }
+/** Where the gain method of the setup comes from (see gainFrom in App). */
+type GainFrom = 'default' | 'user' | 'saved'
 /** Key of a library item: "p:<project id>" or "a:<analysis id>". */
 type ItemKey = string
+
+/** Both output views off, until a run reveals the ones the user ticked. */
+const DEFAULT_OUTPUTS: OutputChoice = { depth: false, pipes: false }
+
+/** Run button tooltip over a sample's stored result whose setup is unchanged (API 2.1). */
+const STORED_TITLE = 'This is the stored result for this setup: change the mode, a step or a value to run again'
 
 export default function App() {
   const { theme, toggle: toggleTheme } = useTheme()
@@ -56,6 +89,11 @@ export default function App() {
   const samples = useSamples(ready)
   const lib = useLibrary()
   const { settings, update: updateSettings } = useSettings()
+  // Home cards (inside EmptyState) remove an added sample through this.
+  useEffect(() => {
+    bindRemoveAddedSample((id) => updateSettings(withoutAddedSample(settings, id)))
+    return () => bindRemoveAddedSample(null)
+  }, [settings, updateSettings])
   const bp = useBreakpoint()
   const phone = bp === 'phone'
   const desktop = bp === 'desktop'
@@ -78,11 +116,30 @@ export default function App() {
   const mode = allowedMode(preferredMode, settings)
   /** Pipeline stage tab in the viewer; Detections after every run and when an analysis opens. */
   const [stage, setStage] = useState<Stage>('detections')
+  // Full pipeline runs in two steps: Run processing shows the processed radargram, Run detection
+  // then shows the boxes and the table. False between the two.
+  const [detected, setDetected] = useState(true)
   const [threshold, setThreshold] = useState(THRESHOLD_DEFAULT)
   const [meta, setMeta] = useState<MetaStrings>(EMPTY_META)
   const [metaOpen, setMetaOpen] = useState(true)
   /** Mode and metadata of the result on screen: the form is prefilled from it, and edits are compared to it. */
-  const [shownSetup, setShownSetup] = useState<{ mode: Mode; meta: ShownMeta } | null>(null)
+  const [shownSetup, setShownSetup] = useState<{ mode: Mode; meta: ShownMeta; steps: StepChoice; gainFrom: GainFrom; outputs: OutputChoice; pair: PairField } | null>(null)
+  const [stepChoice, setStepChoice] = useState<StepChoice>(() => copyStepChoice())
+  /**
+   * Where the gain method comes from. default: the API's default for the input and version
+   * (defaultGain), so it follows a change of input or a /health that answers late; user: the
+   * user picked AGC or SEC; saved: the gain a saved analysis ran with. Only default ignores
+   * stepChoice.gain.
+   */
+  const [gainFrom, setGainFrom] = useState<GainFrom>('default')
+  /** Depth and migration, and pipe estimation. Ticked is not yet shown. */
+  const [outputs, setOutputs] = useState<OutputChoice>(DEFAULT_OUTPUTS)
+  /** The ticked outputs a run has already shown. Unticking clears one at once. */
+  const [revealed, setRevealed] = useState<OutputChoice>(DEFAULT_OUTPUTS)
+  /** The two choices sent with the run in progress, so a later untick is not what gets saved. */
+  const runOutputs = useRef(DEFAULT_OUTPUTS)
+  /** Which of εr and velocity the form edits and sends (API 2.0; the other is derived). */
+  const [pair, setPair] = useState<PairField>('eps_r')
   const [sel, setSel] = useState<Selection | null>(null)
   const [fileError, setFileError] = useState<string | null>(null)
   const [checking, setChecking] = useState(false)
@@ -90,7 +147,11 @@ export default function App() {
   const [zipping, setZipping] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
   const [name, setName] = useState<string | null>(null)
+  // True on Home; false once the user starts a new analysis (the empty analysis screen).
+  const [landing, setLanding] = useState(true)
   const [dialog, setDialog] = useState<'auth' | 'info' | 'settings' | null>(null)
+  /** Catalog samples (featured: false) the user can add to this browser. */
+  const [addSamplesOpen, setAddSamplesOpen] = useState(false)
 
   /** Open project window (main column), or null. */
   const [projectViewId, setProjectViewId] = useState<string | null>(null)
@@ -106,20 +167,36 @@ export default function App() {
   const [moveId, setMoveId] = useState<string | null>(null)
   const [rejected, setRejected] = useState<string[]>([])
   const fileToken = useRef(0)
+  /** A sample's stored result is being fetched (API 2.1): the viewer shows its loading state. */
+  const [storedLoading, setStoredLoading] = useState(false)
+  /** Bumped by anything that replaces the input or starts a run: a late stored result is then ignored. */
+  const storedToken = useRef(0)
   /** Mode and metadata the latest single run was sent with. */
   const lastSetup = useRef<RunSetup | null>(null)
   /** Setup of the picked sample's first finished run: a later run with another setup is saved as "(edited)". */
   const firstSampleSetup = useRef<RunSetup | null>(null)
-  /** Phones and tablets: the side menu drawer. */
+  /** Tablets: the side menu drawer. */
   const [drawerOpen, setDrawerOpen] = useState(false)
+  /** Phones: the list page opened from the bottom nav (Samples, Projects, Analyses), or null. */
+  const [navPage, setNavPage] = useState<NavSectionId | null>(null)
   /** Phones: the setup bottom sheet (steps 2 and 3). */
   const [sheetOpen, setSheetOpen] = useState(false)
   /** Phones: the Export menu of the bottom bar (anchored to its button). */
   const [exportAnchor, setExportAnchor] = useState<HTMLElement | null>(null)
+  /** The central view (stage tabs and the active tab's viewer): what Full screen shows. */
+  const centralRef = useRef<HTMLDivElement>(null)
+  const fullscreen = useFullscreen(centralRef)
 
   // Runs send what the user typed (see userMeta): file and default values of the shown result are
   // resolved again by the API, so they are neither sent nor checked against the ranges.
-  const { values: metaValues, errors: metaErrors } = useMemo(() => parseMetadata(userMeta(meta, shownSetup?.meta ?? null)), [meta, shownSetup])
+  // API 2.0 backends also take εr (or velocity, never both) and the antenna offset; 1.1 rejects them.
+  const extendedMeta = backend.supportsCircles
+  const apiVersion = backend.health?.api_version ?? null
+  const metaOptions = useMemo(() => ({ pair: extendedMeta ? pair : ('velocity_m_ns' as const), extended: extendedMeta }), [extendedMeta, pair])
+  const { values: metaValues, errors: metaErrors } = useMemo(
+    () => parseMetadata(userMeta(meta, shownSetup?.meta ?? null), metaOptions),
+    [meta, shownSetup, metaOptions],
+  )
   const metaInvalid = Object.keys(metaErrors).length > 0
 
   const libOk = lib.state.status === 'ok' ? lib.state : null
@@ -130,18 +207,48 @@ export default function App() {
 
   const result = projectViewId || draft ? null : run.result
   const shown = useMemo(() => (result ? filterByThreshold(result.detections, threshold) : []), [result, threshold])
+  // Null when Pipe location can open. The viewer reads the same answer through PipeTabProvider.
+  // A chosen Pipe location tab that can no longer open (the last circle dropped below
+  // the threshold, or the result has no depth axis) goes back to Detections.
+  const pipeReason = useMemo(() => pipeTabReason(backend.supportsCircles, result, shown), [backend.supportsCircles, result, shown])
+  // A tab the Outputs checkboxes hide goes to Detections, or to Preprocessing before detection.
+  const land: Stage = !detected && mode === 'full' ? 'preprocessing' : 'detections'
+  if ((stage === 'depth' || stage === 'migration') && !revealed.depth) setStage(land)
+  if (stage === 'pipes' && !revealed.pipes) setStage(land)
+  if (stage === 'pipes' && revealed.pipes && pipeReason != null) setStage('detections')
   const topId = useMemo(
     () => result?.detections.reduce<Detection | null>((best, d) => (!best || d.confidence > best.confidence ? d : best), null)?.id ?? null,
     [result],
   )
   const current = result && sel?.runId === result.run_id ? sel : null
+  /** The input the steps apply to: the chosen one, else the shown result's (an upload is not kept). */
+  const inputKind = source ? sourceKind(source) : (result?.input.kind ?? null)
+  const inputGain: GainMethod = defaultGain(inputKind, apiVersion)
+  /** The steps shown and sent: the gain is the API's default unless it was set. */
+  const choice = useMemo(() => (gainFrom === 'default' ? { ...stepChoice, gain: inputGain } : stepChoice), [stepChoice, gainFrom, inputGain])
+  /** The steps of the result on screen, resolved the same way. */
+  const shownSteps = useMemo(
+    () => (shownSetup ? (shownSetup.gainFrom === 'default' ? { ...shownSetup.steps, gain: inputGain } : shownSetup.steps) : null),
+    [shownSetup, inputGain],
+  )
   const selectedId = current ? current.id : topId
 
-  /** Prefill the setup from a result on screen: its mode and the metadata values it used, panel open. */
-  const showSetupOf = (r: RunResponse, m: Mode) => {
+  /**
+   * Prefill the setup from a result on screen: its mode, steps and the metadata values it used, panel open.
+   * No steps (a stored sample result, an analysis saved without them): every step and the default gain.
+   */
+  const showSetupOf = (r: RunResponse, m: Mode, stepsChoice: StepChoice | null | undefined, from: GainFrom, saved?: OutputChoice) => {
     const sm = shownMeta(r.metadata)
-    setShownSetup({ mode: m, meta: sm })
+    const steps = copyStepChoice(stepsChoice)
+    const gain: GainFrom = stepsChoice ? from : 'default'
+    // No saved choice: both stay off, even when the result already holds the views.
+    const asked = savedOutputs(saved)
+    setShownSetup({ mode: m, meta: sm, steps, gainFrom: gain, outputs: asked, pair })
     setMeta(sm.strings)
+    setStepChoice(steps)
+    setGainFrom(gain)
+    setOutputs(asked)
+    setRevealed(asked)
     setMetaOpen(true)
   }
 
@@ -151,13 +258,36 @@ export default function App() {
     setShownSetup(null)
   }
 
+  /**
+   * A selected sample: its metadata from /samples (API 2.0) fills the fields the user has not
+   * typed, with the badge "sample"; edits then follow the same rules as after a run.
+   */
+  const showSampleSetup = (s: Sample) => {
+    const sm = sampleMeta(s)
+    if (!sm) return forgetShown()
+    const typed = userMeta(meta, shownSetup?.meta ?? null)
+    const strings = { ...sm.strings }
+    for (const f of METADATA_FIELDS) if (typed[f].trim() !== '') strings[f] = typed[f]
+    setShownSetup({ mode: s.default_mode, meta: sm, steps: copyStepChoice(), gainFrom: 'default', outputs: DEFAULT_OUTPUTS, pair })
+    setOutputs(DEFAULT_OUTPUTS)
+    setRevealed(DEFAULT_OUTPUTS)
+    setMeta(strings)
+    setMetaOpen(true)
+  }
+
   /** Back to an empty single-analysis state (Home when no project is open). */
   const clearAnalysis = () => {
     fileToken.current++
+    storedToken.current++
+    setStoredLoading(false)
     run.reset()
     forgetShown()
     setSource(null)
     setMode('full')
+    setStepChoice(copyStepChoice())
+    setGainFrom('default')
+    setOutputs(DEFAULT_OUTPUTS)
+    setRevealed(DEFAULT_OUTPUTS)
     setName(null)
     setAnalysisId(null)
     setRenamingTitle(false)
@@ -166,29 +296,57 @@ export default function App() {
     setNotice(null)
   }
 
-  const goHome = () => {
+  const resetAnalysis = () => {
     clearAnalysis()
     setMeta(EMPTY_META)
     setProjectViewId(null)
     setDraft(null)
   }
+  /** Home: the landing page (banner, intro, figure, samples), no analysis controls. */
+  const goHome = () => {
+    resetAnalysis()
+    setLanding(true)
+  }
+  /** A new, empty analysis: step 1 in the main column, steps 2 and 3 in the right panel. */
+  const newAnalysis = () => {
+    resetAnalysis()
+    setLanding(false)
+  }
 
   const startRun = useCallback(
-    (src: Source, m: Mode) => {
+    (src: Source, m: Mode, askMigration = false, keepDetected = false) => {
       if (metaInvalid) {
         setMetaOpen(true)
         return
       }
       setNotice(null)
-      setStage('detections')
-      const base = { mode: allowedMode(m, settings), metadata: metaValues }
-      lastSetup.current = base
+      storedToken.current++
+      setStoredLoading(false)
+      const runMode = allowedMode(m, settings)
+      // Full pipeline: this is Run processing; the detections wait for Run detection.
+      // A reveal re-run keeps the detections that are already on screen.
+      setDetected(keepDetected || runMode !== 'full')
+      if (!keepDetected) setStage(runMode === 'full' ? 'preprocessing' : 'detections')
+      const fields = processingFields(choice, sourceKind(src), runMode, apiVersion)
+      lastSetup.current = { mode: runMode, metadata: metaValues, steps: choice }
+      runOutputs.current = outputs
+      // Ordinary runs omit migrate, so the server default (and a stored sample) still match.
+      // askMigration is the one exception: showing Depth for a result made without it.
+      // An image in detector mode never receives the field.
+      const imageDetector = runMode === 'detector' && sourceKind(src) === 'image'
+      const base = {
+        mode: runMode,
+        metadata: metaValues,
+        ...fields,
+        ...(askMigration && backend.supportsCircles && !imageDetector ? { migrate: true as const } : {}),
+      }
       run.run(src.type === 'sample' ? { ...base, sampleId: src.sample.id } : { ...base, file: src.file }, sourceKind(src))
     },
-    [metaInvalid, metaValues, run, settings],
+    [metaInvalid, metaValues, run, settings, choice, apiVersion, outputs, backend.supportsCircles],
   )
 
   const pickSample = (s: Sample) => {
+    setLanding(false)
     fileToken.current++
     firstSampleSetup.current = null
     const src: Source = { type: 'sample', sample: s }
@@ -198,13 +356,53 @@ export default function App() {
     setName(null)
     setSource(src)
     setMode(s.default_mode)
+    setStepChoice(copyStepChoice())
+    setGainFrom('default')
+    setOutputs(DEFAULT_OUTPUTS)
+    setRevealed(DEFAULT_OUTPUTS)
     setFileError(null)
     setChecking(false)
-    startRun(src, s.default_mode)
-    forgetShown()
+    run.reset()
+    showSampleSetup(s)
+    setDetected(true)
+    // API 2.1 keeps the result of every sample's default setup: show it at once. Otherwise (or if
+    // the request fails, e.g. 404 on older APIs) nothing runs until the user presses Run.
+    const token = ++storedToken.current
+    setStoredLoading(!!s.has_stored_result)
+    if (s.has_stored_result) {
+      sampleResult(s.id)
+        .then((r) => {
+          if (token !== storedToken.current) return
+          showStoredResult({ ...r, stored: true })
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (token === storedToken.current) setStoredLoading(false)
+        })
+    }
+  }
+
+  /**
+   * A sample's stored result, as if both steps had run: every tab, the detections and the table,
+   * and the setup panel prefilled with its values. It counts as the sample's first (default)
+   * run, so an edited re-run is saved as "<sample name> (edited)".
+   */
+  const showStoredResult = (r: RunResponse) => {
+    // Made with the sample's default setup: every step and the API's default gain for its kind.
+    const steps = { ...copyStepChoice(), gain: defaultGain(r.input.kind, apiVersion) }
+    showSetupOf(r, r.mode, null, 'default')
+    setMode(r.mode)
+    setDetected(true)
+    setStage('detections')
+    firstSampleSetup.current = { mode: r.mode, metadata: {}, steps }
+    lastSetup.current = null
+    run.show(r)
   }
 
   const pickFile = async (file: File) => {
+    setLanding(false)
+    storedToken.current++
+    setStoredLoading(false)
     const token = ++fileToken.current
     setChecking(true)
     setFileError(null)
@@ -222,6 +420,11 @@ export default function App() {
     setAnalysisId(null)
     setSource({ type: 'file', file, kind: v.kind })
     setMode(v.kind === 'image' ? 'detector' : 'full')
+    // A gain the user picked stays; otherwise it follows the new input's default.
+    setStepChoice((c) => ({ ...copyStepChoice(), gain: c.gain }))
+    if (gainFrom !== 'user') setGainFrom('default')
+    setOutputs(DEFAULT_OUTPUTS)
+    setRevealed(DEFAULT_OUTPUTS)
   }
 
   const analysisFrom = (
@@ -230,6 +433,8 @@ export default function App() {
     sampleId: string | null,
     projectId: string | null,
     analysisName: string,
+    stepsChoice?: StepChoice,
+    asked?: OutputChoice,
   ): Analysis => {
     const now = Date.now()
     return {
@@ -242,18 +447,22 @@ export default function App() {
       projectId,
       source: { kind: r.input.kind, label, sampleId },
       mode: r.mode,
+      ...(stepsChoice ? { steps: copyStepChoice(stepsChoice) } : {}),
+      outputs: asked ?? DEFAULT_OUTPUTS,
       threshold,
       result: r,
     }
   }
 
   // A finished single run becomes an analysis (or updates the one it re-ran). A bundled
-  // sample is only shown, unless it is re-run with an edited mode or metadata.
+  // sample is only shown, unless it is re-run with an edited mode, metadata or step choice.
   useEffect(() => {
     onRunDone.current = (r: RunResponse) => {
-      showSetupOf(r, r.mode)
+      const sent = lastSetup.current?.steps ?? copyStepChoice()
+      const asked = runOutputs.current
+      showSetupOf(r, r.mode, sent, gainFrom, asked)
       const sample = source?.type === 'sample' ? source.sample : null
-      const setup = lastSetup.current ?? { mode: r.mode, metadata: {} }
+      const setup = lastSetup.current ?? { mode: r.mode, metadata: {}, steps: sent }
       const outcome = singleRunOutcome({
         analysisId: analysisId && lib.getAnalysis(analysisId) ? analysisId : null,
         sampleId: sample?.id ?? null,
@@ -261,7 +470,7 @@ export default function App() {
         firstSampleSetup: firstSampleSetup.current,
       })
       if (outcome.kind === 'update') {
-        lib.updateAnalysis(outcome.id, { result: r, mode: r.mode, threshold })
+        lib.updateAnalysis(outcome.id, { result: r, mode: r.mode, threshold, steps: copyStepChoice(sent), outputs: asked })
         return
       }
       if (outcome.kind === 'skip') {
@@ -270,7 +479,7 @@ export default function App() {
       }
       const label = source ? sourceTitle(source) : r.input.filename
       const analysisName = outcome.editedSample && sample ? editedSampleName(sample.name) : (name ?? label)
-      const a = analysisFrom(r, label, sample?.id ?? null, null, analysisName)
+      const a = analysisFrom(r, label, sample?.id ?? null, null, analysisName, sent, asked)
       lib.saveAnalysis(a)
       setAnalysisId(a.id)
       if (outcome.editedSample) setName(analysisName)
@@ -292,10 +501,25 @@ export default function App() {
     return () => clearTimeout(t)
   }, [threshold, analysisId, getAnalysis, updateAnalysis])
 
+  // A saved analysis remembers the outputs a run revealed, not a tick that is still waiting.
+  // An older analysis with no outputs stays that way while both views are hidden.
+  useEffect(() => {
+    if (!analysisId) return
+    const a = getAnalysis(analysisId)
+    if (!a) return
+    const same = a.outputs
+      ? a.outputs.depth === revealed.depth && a.outputs.pipes === revealed.pipes
+      : !revealed.depth && !revealed.pipes
+    if (same) return
+    updateAnalysis(analysisId, { outputs: revealed }, false)
+  }, [revealed, analysisId, getAnalysis, updateAnalysis])
+
   const openAnalysis = (id: string) => {
     const a = lib.getAnalysis(id)
     if (!a) return
     fileToken.current++
+    storedToken.current++
+    setStoredLoading(false)
     const sample = a.source.sampleId && samples.status === 'ok' ? samples.samples.find((x) => x.id === a.source.sampleId) : undefined
     setProjectViewId(null)
     setDraft(null)
@@ -303,8 +527,9 @@ export default function App() {
     setAnalysisId(id)
     setName(a.name)
     setMode(a.mode)
-    showSetupOf(a.result, a.mode)
+    showSetupOf(a.result, a.mode, a.steps, a.steps ? 'saved' : 'default', a.outputs)
     setThreshold(a.threshold)
+    setDetected(true)
     setStage('detections')
     setFileError(null)
     setNotice(null)
@@ -389,23 +614,18 @@ export default function App() {
   const projectQueue = projectViewId ? batch.items.filter((q) => q.projectId === projectViewId) : []
 
   // ---- exports ----
-  const exportCsvFor = (r: RunResponse, thr: number, label: string) => {
+  const exportCsvFor = (r: RunResponse, thr: number, label: string, circles = true) => {
     const now = new Date()
-    const csv = detectionsToCsv(r.detections, {
-      mode: r.mode,
-      revision: r.model.revision,
-      threshold: thr,
-      velocity: r.metadata.velocity_m_ns.value,
-      date: now,
-    })
+    const csv = detectionsToCsv(r.detections, csvContext(r, thr, now), circles)
     downloadBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), exportFilename(label, now, 'csv'))
   }
 
-  const exportPngFor = async (r: RunResponse, thr: number, label: string) => {
+  /** The annotated PNG of one tab: the one on screen for the shown result, Detections from a menu. */
+  const exportPngFor = async (r: RunResponse, thr: number, label: string, tab: Stage = 'detections', tabDetected = true, circles = true) => {
     setExporting(true)
     setNotice(null)
     try {
-      downloadBlob(await annotatedPng(r, thr), exportFilename(label, new Date(), 'png'))
+      downloadBlob(await annotatedPng(r, thr, tab, tabDetected, circles), exportFilename(label, new Date(), 'png'))
     } catch {
       setNotice('The annotated PNG could not be created in this browser')
     } finally {
@@ -531,10 +751,10 @@ export default function App() {
         key: 'csv',
         label: 'Export CSV',
         icon: <DownloadIcon />,
-        run: () => exportCsvFor(a.result, a.threshold, a.name),
+        run: () => exportCsvFor(a.result, a.threshold, a.name, a.outputs?.pipes === true),
         separatorBefore: true,
       },
-      { key: 'png', label: 'Export annotated PNG', icon: <DownloadIcon />, run: () => void exportPngFor(a.result, a.threshold, a.name) },
+      { key: 'png', label: 'Export annotated PNG', icon: <DownloadIcon />, run: () => void exportPngFor(a.result, a.threshold, a.name, 'detections', true, a.outputs?.pipes === true) },
       { key: 'share', label: 'Share', icon: <ShareIcon />, hint: 'Needs an account' },
       {
         key: 'archive',
@@ -549,10 +769,10 @@ export default function App() {
   }
 
   const onCsv = () => {
-    if (result) exportCsvFor(result, threshold, name ?? result.input.filename)
+    if (result) exportCsvFor(result, threshold, name ?? result.input.filename, revealed.pipes)
   }
   const onPng = () => {
-    if (result) void exportPngFor(result, threshold, name ?? result.input.filename)
+    if (result) void exportPngFor(result, threshold, name ?? result.input.filename, stage, detected, revealed.pipes)
   }
 
   const select = (from: 'box' | 'row') => (id: number) => {
@@ -565,18 +785,130 @@ export default function App() {
     if (source && !busy) startRun(source, mode)
   }, [source, busy, startRun, mode])
 
-  // Ctrl/Cmd + Enter runs detection (or the project queue) from anywhere on the page.
+  // The setup differs from the result on screen (mode, a step or a metadata value): the result is stale.
+  // A ticked output that is not shown yet also counts, so the current Run button turns on.
+  const bodyChanged =
+    !!result && !!shownSetup && (mode !== shownSetup.mode || metaChanged(meta, shownSetup.meta) || !sameSteps(choice, shownSteps))
+  const outputPending = (!!result && outputs.depth && !revealed.depth) || (!!result && outputs.pipes && !revealed.pipes)
+  const setupChanged = bodyChanged || outputPending
+  const fullMode = allowedMode(mode, settings) === 'full'
+  const stepsControl: StepsControl = useMemo(
+    () => ({
+      choice,
+      onChange: (next: StepChoice) => {
+        if (next.gain !== choice.gain) setGainFrom('user')
+        setStepChoice(next)
+      },
+      kind: source ? sourceKind(source) : (result?.input.kind ?? null),
+      mode: fullMode ? 'full' : 'detector',
+      supportsSteps: backend.supportsCircles,
+      processing: result?.processing ?? null,
+      baseline: result && shownSteps ? shownSteps : null,
+      resetGain: () => {
+        if (!shownSetup) return
+        setGainFrom(shownSetup.gainFrom)
+        setStepChoice((current) => ({ ...current, gain: shownSetup.steps.gain }))
+      },
+    }),
+    [choice, source, result, fullMode, backend.supportsCircles, shownSteps, shownSetup],
+  )
+  // A tick alone must not make the processed radargram look stale: Run detection stays the
+  // button between the two steps, and it is the button that reveals a stored result.
+  const revealOnly = outputPending && !bodyChanged
+  const depthMissing = !!result && outputs.depth && !revealed.depth && !holdsDepth(result)
+  const pipesMissing = !!result && outputs.pipes && !revealed.pipes && !holdsPipes(result)
+  // The result already has what was ticked, so Run can show it without a file or a request.
+  const revealHeld = revealOnly && !depthMissing && !pipesMissing
+  const processedReady = !!result && result.mode === 'full' && !detected && !bodyChanged && !busy
+  // Re-running the same input is allowed at any time (same or changed setup), except over a stored
+  // result (API 2.1) with its detections shown: the same setup would give the same result, so Run
+  // waits for a change of mode, value or a ticked output.
+  const storedUnchanged = !!result?.stored && detected && !bodyChanged && !outputPending
+  const canProcess = canRun && !storedUnchanged && !storedLoading && !revealOnly
+  const canDetect = fullMode
+    ? !busy && !storedLoading && (processedReady || (revealOnly && (revealHeld || !!source)))
+    : (canRun && !storedUnchanged && !storedLoading) || (revealHeld && !busy && !storedLoading)
+  const step = nextStep({ mode: fullMode ? 'full' : 'detector', canProcess, canDetect })
+  // Show the ticked views at once when this result already holds them; otherwise run, and ask
+  // for migration only when this result was made without it.
+  const revealOrRun = (): 'revealed' | 'ran' => {
+    if (!result) return 'ran'
+    if (!depthMissing && !pipesMissing) {
+      setRevealed({ depth: outputs.depth, pipes: outputs.pipes })
+      return 'revealed'
+    }
+    if (!source) return 'ran'
+    startRun(source, mode, depthMissing && !migrationChoice(result), detected)
+    return 'ran'
+  }
+  const steps: RunSteps = {
+    mode: fullMode ? 'full' : 'detector',
+    canProcess,
+    canDetect,
+    onProcess: () => {
+      if (revealOnly) return revealOrRun()
+      runCurrent()
+    },
+    // Full pipeline: the server already returned the detections with the processed radargram;
+    // Run detection shows them. A ticked output opens from the same result when it holds it.
+    // Detector only: one run.
+    onDetect: () => {
+      if (revealOnly) {
+        // A request of its own moves to preprocessing; only an instant reveal also shows detections.
+        if (revealOrRun() === 'revealed' && !detected && fullMode) {
+          setDetected(true)
+          setStage('detections')
+        }
+        return
+      }
+      if (!fullMode) return runCurrent()
+      setDetected(true)
+      setStage('detections')
+    },
+    processTitle: !source
+      ? result
+        ? 'The uploaded file is not kept: upload it again to re-run'
+        : 'Choose a file or a sample first'
+      : storedUnchanged
+        ? STORED_TITLE
+        : 'Time-zero, dewow, background removal and gain (Ctrl + Enter)',
+    detectTitle: revealOnly
+      ? 'Show the ticked outputs for this result (Ctrl + Enter)'
+      : fullMode
+        ? processedReady
+          ? 'Show the detections found in the processed radargram (Ctrl + Enter)'
+          : detected && result
+            ? 'Detections are shown: run processing again to re-run'
+            : 'Run processing first'
+        : !source
+          ? result
+            ? 'The uploaded file is not kept: upload it again to re-run'
+            : 'Choose a file or a sample first'
+          : storedUnchanged
+            ? STORED_TITLE
+            : 'Run the detector on the image as it is (Ctrl + Enter)',
+  }
+  const runNext = () => {
+    if (step === 'process') steps.onProcess()
+    else if (step === 'detect') steps.onDetect()
+  }
+  const runNextRef = useRef(runNext)
+  useEffect(() => {
+    runNextRef.current = runNext
+  })
+
+  // Ctrl/Cmd + Enter runs the next step (processing, then detection) from anywhere on the page.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Enter' || !(e.ctrlKey || e.metaKey)) return
-      if (canRun) {
+      if (step && !busy) {
         e.preventDefault()
-        runCurrent()
+        runNextRef.current()
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [canRun, runCurrent])
+  }, [step, busy])
 
   // On a phone the results sit below the fold: bring them into view when a run finishes.
   useEffect(() => {
@@ -585,16 +917,19 @@ export default function App() {
     document.getElementById('viewer')?.scrollIntoView({ behavior: smooth ? 'smooth' : 'auto', block: 'start' })
   }, [run.status, phone])
 
-  const home = !projectViewId && !draft && !source && !result && run.status === 'idle'
-  // Steps 2 and 3 (right panel): everywhere but the project window. With a result on screen
-  // they show the values the run used and offer "Re-run with these values".
-  const showSetup = !viewedProject
+  const home = landing && !projectViewId && !draft && !source && !result && run.status === 'idle'
+  // Steps 2 and 3 (right panel): everywhere but Home. With a result on screen they show the values
+  // the run used and offer "Re-run with these values"; in the project window they set up the next B-scans.
+  const showSetup = !home
 
-  const placeholder =
-    run.status === 'queued'
+  const placeholder = storedLoading
+    ? 'Loading the stored result…'
+    : run.status === 'queued'
       ? 'Waiting for the detector server…'
       : run.status === 'uploading' || run.status === 'running'
-        ? 'Running detection…'
+        ? fullMode
+          ? 'Running processing…'
+          : 'Running detection…'
         : run.status === 'error'
           ? 'No result. See the message above'
           : source
@@ -616,6 +951,16 @@ export default function App() {
           : 'Saved · gprMax'
   const topKey: ItemKey | null = viewedProject ? `p:${viewedProject.id}` : draft ? null : analysisId ? `a:${analysisId}` : null
 
+  // Featured samples, then catalog samples added in this browser. The full list stays in `samples`
+  // (an opened analysis can still find a sample that was later removed).
+  const shownSamples = useMemo(() => {
+    if (samples.status !== 'ok') return samples
+    return { status: 'ok' as const, samples: listedSamples(samples.samples, settings.addedSamples) }
+  }, [samples, settings.addedSamples])
+  const hasCatalog = samples.status === 'ok' && samples.samples.some(isCatalogSample)
+  const catalogToAdd =
+    samples.status === 'ok' ? samples.samples.filter((s) => isCatalogSample(s) && !settings.addedSamples.includes(s.id)) : []
+
   const nav = {
     library: lib.state,
     current: { projectId: projectViewId ?? draft?.projectId ?? currentAnalysis?.projectId ?? null, analysisId },
@@ -625,24 +970,35 @@ export default function App() {
     onMenu: (key: ItemKey, anchor: HTMLElement) => toggleMenu(key, anchor, 'list'),
   }
 
-  // Side menu actions that leave the menu also close the drawer (phones, tablets).
+  // Side menu actions that leave the menu also close the drawer (tablets) and, on phones, the list page.
   const closeDrawer = () => setDrawerOpen(false)
+  const leaveMenu = () => {
+    setDrawerOpen(false)
+    setNavPage(null)
+  }
   const leftNavProps = {
-    samples,
+    samples: shownSamples,
     // A sample run is not an analysis: the sample is what is highlighted (until an edited re-run is saved).
     activeSampleId: !projectViewId && !draft && !analysisId && source?.type === 'sample' ? source.sample.id : null,
     onPickSample: (s: Sample) => {
-      closeDrawer()
+      leaveMenu()
       pickSample(s)
     },
     onNewAnalysis: () => {
-      closeDrawer()
-      goHome()
+      leaveMenu()
+      newAnalysis()
     },
     onNewProject: () => {
-      closeDrawer()
+      leaveMenu()
       newProject()
     },
+    onAddSamples: hasCatalog
+      ? () => {
+          closeDrawer()
+          setAddSamplesOpen(true)
+        }
+      : undefined,
+    onRemoveAdded: (id: string) => updateSettings(withoutAddedSample(settings, id)),
     onSignIn: () => {
       closeDrawer()
       setDialog('auth')
@@ -652,19 +1008,21 @@ export default function App() {
       setDialog('settings')
     },
     onHome: () => {
-      closeDrawer()
+      leaveMenu()
       goHome()
     },
     showSamples: settings.showSamples,
+    projectCount: libOk ? libOk.projects.filter((p) => !p.archived).length : 0,
+    analysisCount: libOk ? independentAnalyses(libOk.analyses, libOk.projects).filter((a) => !a.archived).length : 0,
     projectsNav: (
       <ProjectsNav
         {...nav}
         onOpenProject={(id) => {
-          closeDrawer()
+          leaveMenu()
           openProject(id)
         }}
         onOpenAnalysis={(id) => {
-          closeDrawer()
+          leaveMenu()
           openAnalysis(id)
         }}
       />
@@ -673,7 +1031,7 @@ export default function App() {
       <AnalysesNav
         {...nav}
         onOpenAnalysis={(id) => {
-          closeDrawer()
+          leaveMenu()
           openAnalysis(id)
         }}
         onSignIn={() => {
@@ -684,23 +1042,44 @@ export default function App() {
     ),
   }
 
+  // Phones: the list page on screen (none off phones, and no Samples page with samples hidden).
+  const page = phone && navPage && (navPage !== 'samples' || settings.showSamples) ? navPage : null
+  // Phones: the bottom nav item of the screen on view.
+  const navActive: NavItemId = page
+    ? page
+    : home
+      ? 'home'
+      : projectViewId || draft || currentAnalysis?.projectId
+        ? 'projects'
+        : source?.type === 'sample' && !analysisId
+          ? 'samples'
+          : 'analyses'
+  const selectNav = (id: NavItemId) => {
+    if (id === 'home') {
+      leaveMenu()
+      goHome()
+    } else setNavPage(id)
+    // A new page starts at its top (phones scroll the whole page).
+    document.scrollingElement?.scrollTo?.({ top: 0 })
+  }
+
   // Phones: the bottom sheet holds steps 2 and 3; offered, like the desktop panel, only while
   // setting up or running an analysis (with an input chosen).
-  const sheetAvailable = phone && showSetup && (!!draft || !!source || busy || !!result)
+  const sheetAvailable = phone && !page && showSetup && (!!draft || !!source || busy || !!result)
   const runFromBar = () => {
     if (metaInvalid) {
       setMetaOpen(true)
       setSheetOpen(true)
-    } else runCurrent()
+    } else runNext()
   }
   // Phones: what the bottom action bar offers (none on Home and in the project window).
-  const barKind: 'batch' | 'result' | 'setup' | null = !phone
+  const barKind: 'batch' | 'result' | 'setup' | null = !phone || page
     ? null
     : draft && draftProject
       ? 'batch'
       : viewedProject
         ? null
-        : result && !busy
+        : result && !busy && detected
           ? 'result'
           : source || busy
             ? 'setup'
@@ -714,22 +1093,28 @@ export default function App() {
     metaOpen,
     onToggleMeta: () => setMetaOpen((o) => !o),
     meta,
-    onMeta: (f: MetaField, v: string) => setMeta((m) => ({ ...m, [f]: v })),
+    onMeta: (f: MetadataField, v: string) => setMeta((m) => ({ ...m, [f]: v })),
+    metaOptions: {
+      ...metaOptions,
+      onPair: setPair,
+      note: source?.type === 'sample' ? (source.sample.metadata?.note ?? null) : null,
+    },
     metaErrors,
     run,
-    canRun: !!source && !metaInvalid,
+    steps,
     modelRevision: backend.health?.model.revision ?? null,
     shownMeta: shownSetup?.meta ?? null,
-    rerun:
-      result && !busy && shownSetup
-        ? {
-            changed: mode !== shownSetup.mode || metaChanged(meta, shownSetup.meta),
-            onReset: () => {
-              setMeta(shownSetup.meta.strings)
-              setMode(shownSetup.mode)
-            },
-          }
+    shownRun:
+      result && shownSetup
+        ? { mode: shownSetup.mode, meta: shownSetup.meta.strings, pair: shownSetup.pair }
         : null,
+    outputs,
+    onOutputs: (next: OutputChoice) => {
+      setOutputs(next)
+      // Unticking hides that view at once. Ticking waits for the current Run button.
+      setRevealed((cur) => ({ depth: next.depth ? cur.depth : false, pipes: next.pipes ? cur.pipes : false }))
+    },
+    migrateApi: backend.supportsCircles,
   }
   const batchSetup = draft
     ? {
@@ -747,7 +1132,24 @@ export default function App() {
     : null
   const deletingCount = deleting?.kind === 'project' && deleting.item && libOk ? analysesOf(libOk.analyses, deleting.item.id).length : 0
 
+  const showPipes = revealed.pipes && stage === 'pipes' && pipeReason == null && !!result
+  // Full screen holds only the central view, so menus anchored outside it (the export menu,
+  // an item menu) would stay behind it: close them first. The panels keep their state.
+  const centralShown = !page && !projectViewId && !draft && !home && (busy || !!result || storedLoading)
+  const enterFullscreen =
+    fullscreen.supported && centralShown
+      ? () => {
+          setExportAnchor(null)
+          setMenu(null)
+          fullscreen.enter()
+        }
+      : null
+  const pipeVelocity = result?.axes.depth?.velocity_m_ns ?? null
+
   return (
+    <StepsProvider value={stepsControl}>
+    <MigrationTabProvider enabled={migrationTabTitle(result) == null} reason={migrationTabTitle(result) ?? ''}>
+    <PipeTabProvider enabled={pipeReason == null} reason={pipeReason ?? ''}>
     <div className={'app layout-' + bp}>
       {desktop && panels.leftOpen && (
         <>
@@ -755,7 +1157,8 @@ export default function App() {
           <ResizeHandle side="left" width={panels.leftW} onResize={panels.setLeftW} label="Resize side menu (arrow keys)" />
         </>
       )}
-      {!desktop && (
+      {/* Tablets only: phones have the bottom nav instead. */}
+      {!desktop && !phone && (
         <Drawer open={drawerOpen} onClose={closeDrawer} label="Side menu">
           <LeftNav variant="drawer" onHide={closeDrawer} {...leftNavProps} />
         </Drawer>
@@ -765,7 +1168,9 @@ export default function App() {
         <TopBar
           layout={bp}
           onOpenDrawer={() => setDrawerOpen(true)}
+          onSettings={() => setDialog('settings')}
           title={title}
+          bare={home || !!page}
           crumb={crumb}
           editable={!draft}
           customTitle={viewedProject ? true : name != null}
@@ -780,9 +1185,12 @@ export default function App() {
           onToggleTheme={toggleTheme}
           leftOpen={panels.leftOpen}
           rightOpen={panels.rightOpen}
-          rightAvailable={showSetup}
+          // The setup panel, or on Home the About panel: one toggle and one rightOpen for both,
+          // so the choice carries over. Phones have no right panel (the top bar hides the toggle).
+          rightAvailable={showSetup || home}
           onToggleLeft={panels.toggleLeft}
           onToggleRight={panels.toggleRight}
+          onFullscreen={enterFullscreen}
         />
         <div className="scroll main-scroll">
           <div className="main-inner">
@@ -791,29 +1199,33 @@ export default function App() {
               slow={backend.slow}
               onRetryBackend={backend.retry}
               run={run}
-              warnings={result?.warnings ?? []}
               notice={notice}
             />
-            {viewedProject ? (
-              <ProjectView
-                project={viewedProject}
-                analyses={analysesOf(libOk?.analyses ?? [], viewedProject.id)}
-                queue={projectQueue}
-                running={batch.runningProject === viewedProject.id}
-                paused={batch.paused}
-                zipping={zipping}
-                onNewAnalysis={() => newAnalysisInProject(viewedProject.id)}
-                onPause={batch.pause}
-                onResume={batch.resume}
-                onRetryFailed={() => batch.retryFailed(viewedProject.id)}
-                onRemoveQueued={batch.removeItem}
-                onOpen={openAnalysis}
-                onMenu={(id, anchor) => toggleMenu(`a:${id}`, anchor, 'list')}
-                menuOpenId={menu?.from === 'list' && menu.key.startsWith('a:') ? menu.key.slice(2) : null}
-                onCsv={(a) => exportCsvFor(a.result, a.threshold, a.name)}
-                onPng={(a) => void exportPngFor(a.result, a.threshold, a.name)}
-                onZip={() => void downloadProject(viewedProject)}
-              />
+            {page ? (
+              <NavPage key={page} page={page} {...leftNavProps} />
+            ) : viewedProject ? (
+              <>
+                {SHOW_MPHIL_BANNER && <PrototypeBanner />}
+                <ProjectView
+                  project={viewedProject}
+                  analyses={analysesOf(libOk?.analyses ?? [], viewedProject.id)}
+                  queue={projectQueue}
+                  running={batch.runningProject === viewedProject.id}
+                  paused={batch.paused}
+                  zipping={zipping}
+                  onNewAnalysis={() => newAnalysisInProject(viewedProject.id)}
+                  onPause={batch.pause}
+                  onResume={batch.resume}
+                  onRetryFailed={() => batch.retryFailed(viewedProject.id)}
+                  onRemoveQueued={batch.removeItem}
+                  onOpen={openAnalysis}
+                  onMenu={(id, anchor) => toggleMenu(`a:${id}`, anchor, 'list')}
+                  menuOpenId={menu?.from === 'list' && menu.key.startsWith('a:') ? menu.key.slice(2) : null}
+                  onCsv={(a) => exportCsvFor(a.result, a.threshold, a.name)}
+                  onPng={(a) => void exportPngFor(a.result, a.threshold, a.name)}
+                  onZip={() => void downloadProject(viewedProject)}
+                />
+              </>
             ) : draft && draftProject ? (
               <NewAnalysisView
                 project={draftProject}
@@ -829,17 +1241,19 @@ export default function App() {
               />
             ) : home ? (
               <EmptyState
-                fileError={fileError}
-                checking={checking}
                 showSamples={settings.showSamples}
-                samples={samples}
+                samples={shownSamples}
                 onPickSample={pickSample}
                 onFile={pickFile}
+                infoInPanel={!phone && panels.rightOpen}
                 waking={backend.status === 'waking'}
               />
             ) : (
               <>
-                {!result && (
+                {SHOW_MPHIL_BANNER && <PrototypeBanner />}
+                {/* Step 1 only while choosing the input: once a run starts, the results take its place and
+                    steps 2 and 3 (right panel) re-run the same input. */}
+                {!result && !busy && !storedLoading && (
                   <section className="input-step card" aria-label="Input B-Scan">
                     <p className="sec-title">1 · Input B-Scan</p>
                     <UploadDrop
@@ -848,45 +1262,102 @@ export default function App() {
                       error={fileError}
                       checking={checking}
                     />
+                    {source && !phone && !panels.rightOpen && (
+                      <RunButtons steps={steps} run={run} size="inline" />
+                    )}
                   </section>
                 )}
-                <Viewer
-                  result={result}
-                  mode={mode}
-                  stage={stage}
-                  onStage={setStage}
-                  threshold={threshold}
-                  onThreshold={setThreshold}
-                  shown={shown}
-                  selectedId={selectedId}
-                  scrollToId={current?.from === 'row' ? current.id : null}
-                  onSelect={select('box')}
-                  placeholder={placeholder}
-                  busy={busy}
-                  onRun={!phone && source && run.status !== 'error' && !busy && !result ? runCurrent : null}
-                  canRun={canRun}
-                />
-                {phone ? (
-                  <DetectionCards
-                    shown={shown}
-                    total={result ? result.detections.length : null}
-                    selectedId={selectedId}
-                    scrollToId={current?.from === 'box' ? current.id : null}
-                    onSelect={select('row')}
-                    threshold={threshold}
-                  />
-                ) : (
-                  <DetectionsTable
-                    shown={shown}
-                    total={result ? result.detections.length : null}
-                    selectedId={selectedId}
-                    scrollToId={current?.from === 'box' ? current.id : null}
-                    onSelect={select('row')}
-                    onCsv={onCsv}
-                    onPng={onPng}
-                    exporting={exporting}
-                    threshold={threshold}
-                  />
+                {(busy || result || storedLoading) && (
+                  <>
+                    <div ref={centralRef} className={'central-view' + (fullscreen.on ? ' fs' : '')}>
+                      {fullscreen.on && (
+                        <button type="button" className="btn ghost icon fs-exit" aria-label="Exit full screen" title="Exit full screen (Esc)" onClick={fullscreen.exit}>
+                          <ExitFullscreenIcon />
+                        </button>
+                      )}
+                      {showPipes && result ? (
+                        <PipeLocation
+                          result={result}
+                          stage={stage}
+                          onStage={setStage}
+                          preprocessing={(result.mode ?? mode) === 'full'}
+                          detected={detected}
+                          depth={!!result.axes.depth}
+                          showDepth={revealed.depth}
+                          shown={shown}
+                          selectedId={selectedId}
+                          scrollToId={current?.from === 'row' ? current.id : null}
+                          onSelect={select('box')}
+                        />
+                      ) : (
+                        <Viewer
+                          result={result}
+                          mode={mode}
+                          stage={stage}
+                          onStage={setStage}
+                          threshold={threshold}
+                          onThreshold={setThreshold}
+                          shown={shown}
+                          selectedId={selectedId}
+                          scrollToId={current?.from === 'row' ? current.id : null}
+                          onSelect={select('box')}
+                          placeholder={placeholder}
+                          busy={busy || storedLoading}
+                          onRun={null}
+                          canRun={canRun}
+                          detected={detected}
+                          showDepth={revealed.depth}
+                          showPipes={revealed.pipes}
+                        />
+                      )}
+                    </div>
+                    {!detected || storedLoading ? null : showPipes ? (
+                      phone ? (
+                        <PipeCards
+                          shown={shown}
+                          depthVelocity_m_ns={pipeVelocity}
+                          selectedId={selectedId}
+                          scrollToId={current?.from === 'box' ? current.id : null}
+                          onSelect={select('row')}
+                        />
+                      ) : (
+                        <PipeTable
+                          shown={shown}
+                          depthVelocity_m_ns={pipeVelocity}
+                          selectedId={selectedId}
+                          scrollToId={current?.from === 'box' ? current.id : null}
+                          onSelect={select('row')}
+                          onCsv={onCsv}
+                          onPng={onPng}
+                          exporting={exporting}
+                        />
+                      )
+                    ) : phone ? (
+                      <DetectionCards
+                        shown={shown}
+                        total={result ? result.detections.length : null}
+                        selectedId={selectedId}
+                        scrollToId={current?.from === 'box' ? current.id : null}
+                        onSelect={select('row')}
+                        threshold={threshold}
+                      />
+                    ) : (
+                      <DetectionsTable
+                        shown={shown}
+                        total={result ? result.detections.length : null}
+                        selectedId={selectedId}
+                        scrollToId={current?.from === 'box' ? current.id : null}
+                        onSelect={select('row')}
+                        onCsv={onCsv}
+                        onPng={onPng}
+                        exporting={exporting}
+                        threshold={threshold}
+                      />
+                    )}
+                    {/* The run's notes close the results: after the table (or the pipe table), or
+                        right under the viewer while no table is shown. */}
+                    {result && <ResultNotes warnings={result.warnings} />}
+                  </>
                 )}
               </>
             )}
@@ -901,27 +1372,61 @@ export default function App() {
             exportOpen={!!exportAnchor}
             exporting={exporting}
             onExport={(a) => setExportAnchor((x) => (x ? null : a))}
-            onNewAnalysis={goHome}
+            onNewAnalysis={newAnalysis}
+            // Re-run once the setup was edited (and the input can run again); else Setup opens the sheet.
+            edited={setupChanged && !!source}
+            onSetup={() => setSheetOpen(true)}
+            onRerun={runFromBar}
           />
         )}
-        {barKind === 'setup' && <ActionBar kind="setup" run={run} canRun={!!source} onRun={runFromBar} onSettings={() => setSheetOpen(true)} />}
+        {barKind === 'setup' && (
+          <ActionBar
+            kind="setup"
+            run={run}
+            canRun={!!step}
+            onRun={runFromBar}
+            onSettings={() => setSheetOpen(true)}
+            label={step === 'process' ? 'Run processing' : 'Run detection'}
+          />
+        )}
       </main>
+
+      {/* Phones: the main navigation. Hidden in full screen (only the central view is shown). */}
+      {phone && !fullscreen.on && <BottomNav active={navActive} showSamples={settings.showSamples} onSelect={selectNav} />}
 
       {!phone && panels.rightOpen && showSetup && (
         <>
           {desktop && (
             <ResizeHandle side="right" width={panels.rightW} onResize={panels.setRightW} label="Resize input panel (arrow keys)" />
           )}
-          <InputPanel width={desktop ? panels.rightW : TABLET_PANEL_W} {...setupProps} onRun={runCurrent} batch={batchSetup} />
+          <InputPanel
+            width={desktop ? panels.rightW : TABLET_PANEL_W}
+            {...setupProps}
+            batch={batchSetup}
+            project={viewedProject ? { onAdd: () => newAnalysisInProject(viewedProject.id) } : null}
+          />
         </>
+      )}
+      {!phone && home && panels.rightOpen && (
+        <HomePanel
+          width={desktop ? panels.rightW : TABLET_PANEL_W}
+          showSamples={settings.showSamples}
+        />
       )}
       {phone && (
         <BottomSheet open={sheetOpen && sheetAvailable} onClose={() => setSheetOpen(false)} title="Settings">
           <SetupFields
             {...setupProps}
-            onRun={() => {
-              setSheetOpen(false)
-              runCurrent()
+            steps={{
+              ...steps,
+              onProcess: () => {
+                setSheetOpen(false)
+                steps.onProcess()
+              },
+              onDetect: () => {
+                setSheetOpen(false)
+                steps.onDetect()
+              },
             }}
             batch={
               batchSetup && {
@@ -1007,15 +1512,28 @@ export default function App() {
         </div>
       </Dialog>
 
+      <AddSamplesDialog
+        open={addSamplesOpen}
+        onClose={() => setAddSamplesOpen(false)}
+        samples={catalogToAdd}
+        onAdd={(s) => updateSettings(withAddedSample(settings, s.id))}
+      />
       <AuthDialog open={dialog === 'auth'} onClose={() => setDialog(null)} />
       <InfoDialog open={dialog === 'info'} onClose={() => setDialog(null)} />
       <SettingsDialog
         open={dialog === 'settings'}
-        onClose={() => setDialog(null)}
+        // Closing fires the dialog's close event after Sign in already opened the next dialog: only
+        // clear the dialog while Settings is still the one open.
+        onClose={() => setDialog((d) => (d === 'settings' ? null : d))}
         settings={settings}
         onChange={updateSettings}
         account={currentAccount()}
+        // Same as the link under the Analyses list: the sign-in dialog takes the Settings dialog's place.
+        onSignIn={() => setDialog('auth')}
       />
     </div>
+    </PipeTabProvider>
+    </MigrationTabProvider>
+    </StepsProvider>
   )
 }

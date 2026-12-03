@@ -1,6 +1,18 @@
 # Changelog
 
-## 1.3.0 (Unreleased)
+## 2.0.0 (Unreleased)
+
+### Changed
+- About box: plainer description and one row per open-source part
+  (documentation, study pipeline, web app, API, Hugging Face model) with its
+  licence. The *Project README* link is gone; the documentation site replaces
+  it. The simulated-data credit is on its own line and links gprMax and its
+  paper (DOI 10.1016/j.cpc.2016.08.020). The Research prototype and
+  Limitations note moved out of the About box; it stays in the side menu.
+- Run footer in the right panel: the line above the buttons is replaced by a
+  soft blurred fade, so the scrolling content melts into the footer.
+
+## 1.3.0 (2026-12-03)
 
 ### Added
 - Stage tabs above the radargram, in pipeline order: *Input* (the image as
@@ -10,19 +22,125 @@
   an analysis opens.
 - Metadata in the right panel while a result is shown: prefilled with the
   values the run used, each with its source (*file*, *you* or *default*).
-  Changing a value or the mode enables *Re-run with these values*; *Reset*
-  goes back to the result's values. A re-run sends the values the user set;
+  Changing a value or the mode enables *Re-run with these values*. Each
+  changed parameter box has its own reset icon (back to the value of the
+  shown run). Reset icons sit on the metadata fields and the SEC numbers
+  only, not on checkboxes or the mode and gain toggles; the Reset button is
+  gone. A re-run sends the values the user set;
   file and default values are resolved again by the API.
 - **+** in the Analyses heading of the side menu (*New analysis*), also in the
   drawer.
+- *Full screen* button (two diagonal arrows) in the top bar, right of the
+  theme switch, while a result is on screen. Full screen shows only the
+  central view: the stage tabs and the active tab's viewer, without the side
+  menu, the setup panel and the top bar. *Exit full screen* (top right) or
+  Esc leaves it, with the panels as they were. Hidden where the browser
+  cannot put an element in full screen (e.g. Safari on iPhone).
+- Two run steps in the full pipeline: *Run processing* shows the Input and
+  Preprocessing tabs; *Run detection* is enabled after it and shows the
+  Detections tab and the table. In the full pipeline the detections come with
+  the processed radargram (one request to the API), and *Run detection* shows
+  them. Detector only keeps a single *Run detection*. The buttons have no
+  step numbers. Ctrl + Enter runs the
+  next step; on phones, so does the action bar's run button.
+- Home and the analysis screen are separate. Home: banner, example figure and
+  samples, with the title, intro and steps in the right panel (desktop and
+  tablet). *New analysis*: banner, step 1 and the
+  setup panel.
+- MPhil banner on the analysis and project screens too; larger logo and text,
+  the *Prototype* label on its own line.
+- Setup panel in the project window: mode and metadata for the next B-scans
+  added to the project, and *Add B-scans*.
+- **+** in Samples: add more samples from the GPRadar repository, each with a
+  stored result.
+- Sample kind "Field data · raw record" (e.g. the USGS Dinner Point Ave
+  sample), with its own label and icon.
+- *Migration* tab, between Detections and Depth. The migrated image on the
+  depth axis, at 1:1 when distance is in metres, with faint detection boxes
+  and markers at the circle tops and the migrated foci. A note on how to
+  read leftover hyperbolas, and a table of circle top, focus and distance
+  (over 0.1 m is marked "check εr"). The tab opens when the API returned a
+  migrated image. Otherwise it stays in place, disabled, with the server's
+  "migration skipped" warning, or "Migration was not run".
+- *Depth* tab. The processed image with a depth axis. 1:1 scale is on when
+  the x axis is metres; *Show detections* is off. Disabled, with "Needs the
+  time window (and trace spacing for metres)", when the run has no depth
+  axis. The caption gives the velocity and the εr it implies.
+- *Pipe location* tab, last. Fitted circles on the depth view, and a table
+  of position, top and centre depth, radius, fit, fitted εr and status.
+  Disabled on an older API ("older API"), when εr, spacing or the time
+  window is missing, or when no detection above the threshold has a circle.
+- Step checkboxes under the processing mode: Time zero, Dewow, Background
+  removal, Band-pass, and Gain (SEC or AGC; SEC asks for attenuation, max
+  gain and power). They live in the right panel only (phones: the setup
+  sheet), not under the stage tabs. On by default. The gain starts at the
+  API's default for the input. A choice other than the server default is
+  sent to API 2.0. On 1.1 the list is disabled ("step
+  choice needs API 2.0"). Detector only hides the processing steps; its hint
+  says to use the Full pipeline for raw files (the warning box is gone).
+  Time zero is off for an image.
+- Outputs: Depth and migration and Pipe estimation, off by default; tick one
+  and run to show its tabs (from the same result when it already holds them).
+- Metadata on API 2.0: a switch between permittivity εr and velocity (edit
+  one, the other is derived) and the antenna offset (Tx–Rx, metres). A
+  bundled sample's values show a *sample* badge, and its note from the
+  manifest. On 1.1 the form keeps the four original fields.
+- Exports include the circles. The CSV adds εr, the antenna offset, the
+  circle (position, depths, radius, fit, fitted εr, status), the steps that
+  ran, the gain method (and the SEC values when SEC was used), whether
+  migration ran, and the migrated focus. Empty cells when a detection has
+  no circle. The annotated PNG is the tab on screen, with that tab's axes
+  and overlay. A project zip adds `pipes.csv` (every circle, with the
+  analysis name) beside each analysis CSV.
 
 ### Changed
+- Picking a sample shows its stored result at once (API 2.1); edit the setup
+  to run it again. With an older API, or if the stored result cannot be
+  fetched, the sample is selected like an upload and runs with the Run buttons.
+- More space at the edges, on one 8 px scale (`--page-x`, `--section-gap`,
+  `--card-pad`, `--panel-x` in base.css): 32 px page margins on desktop,
+  24 px on tablets, 16 px on phones; 24 px between blocks; wider padding in
+  the side panels, with 40 px above their first line (`--panel-top`). The banner sits outside the Home card, in the same place
+  and width as on the other screens.
+- Home has no upload area; the sample cards are at the end of the page.
+  *New analysis* (side menu) opens the analysis screen.
+- *Re-run with these values* is replaced by the Run buttons in the setup
+  panel, which re-run the same input at any time. The Run buttons read
+  *Run processing* and *Run detection*, without step numbers.
+- Step 1 (input) is hidden once a run starts: the results sit under the
+  banner, and steps 2 and 3 re-run the same input.
+- Projects and Analyses headings in the side menu show a counter like
+  Samples; no counter is shown at 0.
 - Running a bundled sample no longer saves it as an analysis; the sample
   stays highlighted in the side menu. A re-run with an edited mode or
   metadata is saved as "<sample name> (edited)". Samples added to a project
   and analyses saved before are unchanged.
 - The setup panel stays open while a result is shown (it used to hide).
+- On phones the setup sheet opens from the action bar while a result is shown,
+  with Re-run.
 - The Raw / Processed switch is replaced by the stage tabs.
+- Run notes appear below the radargram and the detections table instead of
+  above them.
+- The right panel toggle is also on the home screen.
+- Phones: bottom navigation (Home, Samples, Projects, Analyses) instead of
+  the side menu drawer.
+- The default gain follows the API: with API 2.2, SEC for raw records
+  (gprMax, field data) and AGC for images; AGC on older APIs. A new setup,
+  a picked sample and an analysis saved without steps start with it; a new
+  upload resets it unless you picked one. A saved analysis keeps the gain
+  it ran with. Only a gain other than the default is sent (`gain_method=agc`
+  for a raw record on 2.2), so a sample run with its default setup still
+  gets the stored result.
+- SEC is left of AGC in the gain toggle. The SEC note under the gain ("The
+  detector was trained on AGC-style images…") is gone.
+- The Run buttons stay at the bottom of the right panel and of the phone
+  setup sheet while the rest scrolls, including when Detector only leaves
+  the panel short; *Run info* is above them. Each changed parameter box has
+  its own reset icon (back to the value of the shown run). Reset icons sit
+  on the metadata fields and the SEC numbers only, not on checkboxes or the
+  mode and gain toggles; the Reset button is gone.
+- A blank SEC field is sent as the API's value (2 dB/m, 60 dB, power 1),
+  not as 0.
 - Metadata ranges match GPRadar-API (`app/axes.py`): frequency 10–3000 MHz,
   time window 1–5000 ns, trace spacing 0.001–5 m, velocity 0.01–0.3 m/ns
   (the UI used to accept values the API then rejected).

@@ -1,4 +1,4 @@
-import type { InputKind, MetaField, MetadataInput, Mode, RunResponse } from './types'
+import { copyStepChoice, type InputKind, type MetaField, type MetadataInput, type Mode, type OutputChoice, type RunResponse, type StepChoice } from './types'
 
 /**
  * The user's library, kept in this browser (IndexedDB) until accounts exist.
@@ -17,6 +17,16 @@ export interface Analysis {
   projectId: string | null
   source: { kind: InputKind; label: string; sampleId: string | null }
   mode: Mode
+  /**
+   * Steps chosen for this run (API 2.0). Absent on an analysis saved before step
+   * choice existed: opening it ticks every step and selects AGC.
+   */
+  steps?: StepChoice
+  /**
+   * Depth and migration, and pipe estimation, once a run has revealed them.
+   * Absent on an older analysis: both off, so the extra tabs stay hidden.
+   */
+  outputs?: OutputChoice
   threshold: number
   result: RunResponse
 }
@@ -30,15 +40,35 @@ export interface Project {
   archived: boolean
 }
 
-/** Mode and metadata a single run was sent with. */
+/** Mode, metadata and steps a single run was sent with. */
 export interface RunSetup {
   mode: Mode
   metadata: MetadataInput
+  /** Absent means the default: every step ticked, AGC, the API's SEC defaults. */
+  steps?: StepChoice
 }
 
-/** Same mode and the same metadata values (fields left blank count as absent). */
+/** Same steps, treating a missing choice as every step and AGC. SEC text is compared trimmed. */
+export function sameSteps(a?: StepChoice | null, b?: StepChoice | null): boolean {
+  const na = copyStepChoice(a)
+  const nb = copyStepChoice(b)
+  return (
+    na.enabled.join() === nb.enabled.join() &&
+    na.gain === nb.gain &&
+    na.sec_attenuation_db_m.trim() === nb.sec_attenuation_db_m.trim() &&
+    na.sec_max_gain_db.trim() === nb.sec_max_gain_db.trim() &&
+    na.sec_power.trim() === nb.sec_power.trim()
+  )
+}
+
+/** Outputs of an analysis that has none saved: both off. */
+export function savedOutputs(saved: OutputChoice | undefined): OutputChoice {
+  return saved ?? { depth: false, pipes: false }
+}
+
+/** Same mode, the same metadata values (blank fields count as absent) and the same steps. */
 export function sameSetup(a: RunSetup, b: RunSetup): boolean {
-  if (a.mode !== b.mode) return false
+  if (a.mode !== b.mode || !sameSteps(a.steps, b.steps)) return false
   const keys = (m: MetadataInput) => (Object.keys(m) as MetaField[]).filter((k) => m[k] != null).sort()
   const ka = keys(a.metadata)
   const kb = keys(b.metadata)
@@ -57,8 +87,8 @@ export type RunOutcome = { kind: 'skip' } | { kind: 'save'; editedSample: boolea
  * - update: it re-ran a saved analysis, which gets the new result.
  * - skip: a bundled sample run with the setup it was first run with. Shown, not saved:
  *   samples are not analyses.
- * - save: a new analysis. Every upload, and a sample re-run with an edited mode or
- *   metadata (`editedSample`, named with editedSampleName).
+ * - save: a new analysis. Every upload, and a sample re-run with an edited mode,
+ *   metadata or step choice (`editedSample`, named with editedSampleName).
  */
 export function singleRunOutcome(run: {
   /** The saved analysis on screen, if any. */

@@ -1,12 +1,17 @@
 import type { Theme } from '../hooks/useTheme'
 import type { Breakpoint } from '../lib/breakpoints'
 import { EditableTitle } from './EditableTitle'
-import { ChevronIcon, InfoIcon, LogoIcon, MenuIcon, MoonIcon, PanelLeftIcon, PanelRightIcon, SunIcon } from './icons'
+import { ChevronIcon, FullscreenIcon, GearIcon, InfoIcon, LogoIcon, MenuIcon, MoonIcon, PanelLeftIcon, PanelRightIcon, SunIcon } from './icons'
 
 interface Props {
-  /** Phone and tablet: menu (drawer), title, info and theme (tablet: plus the setup panel toggle). Desktop: as before. */
+  /**
+   * Phone: title, info, theme and Settings (the bottom nav replaces the side menu). Tablet: menu
+   * (drawer), title, info, theme and the setup panel toggle. Desktop: as before.
+   */
   layout: Breakpoint
   title: string
+  /** Home: no title, chip or title menu (the page is not a project or an analysis). */
+  bare?: boolean
   /** Parent project shown before the title as "Project / title" (click opens it). */
   crumb?: { label: string; onClick: () => void } | null
   /** False for titles that are not names (e.g. "New analysis" in a project). */
@@ -29,13 +34,21 @@ interface Props {
   rightAvailable?: boolean
   onToggleLeft: () => void
   onToggleRight: () => void
-  /** Phones and tablets: opens the side-menu drawer. */
+  /** Tablets: opens the side-menu drawer. */
   onOpenDrawer: () => void
+  /** Phones: opens Settings (on tablet and desktop it is in the side menu). */
+  onSettings?: () => void
+  /**
+   * Puts the central view (stage tabs and viewer) in full screen. Null: no button (no view
+   * on screen, or no Fullscreen API for elements). The top bar is hidden while it is on.
+   */
+  onFullscreen?: (() => void) | null
 }
 
 export function TopBar({
   layout,
   title,
+  bare = false,
   crumb = null,
   editable = true,
   customTitle,
@@ -54,12 +67,26 @@ export function TopBar({
   onToggleLeft,
   onToggleRight,
   onOpenDrawer,
+  onSettings,
+  onFullscreen = null,
 }: Props) {
   const dark = theme === 'dark'
   const phone = layout === 'phone'
   const compact = layout !== 'desktop'
 
-  const titleArea = (
+  const titleArea = bare ? (
+    <div className="topbar-title" style={{ flex: 1, minWidth: 0 }}>
+      {phone ? (
+        // Phones have no side menu with the logo: the bar shows it on Home and the list pages.
+        <h1 className="topbar-brand">
+          <LogoIcon size={26} />
+          GPRadar
+        </h1>
+      ) : (
+        <h1 className="sr">GPRadar</h1>
+      )}
+    </div>
+  ) : (
     <div className="topbar-title" style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flex: 1 }}>
       {crumb && (
         <>
@@ -107,6 +134,12 @@ export function TopBar({
     </button>
   )
 
+  const fullscreenButton = onFullscreen && (
+    <button type="button" className="btn ghost icon" aria-label="Full screen" title="Full screen (Esc to leave)" onClick={onFullscreen}>
+      <FullscreenIcon />
+    </button>
+  )
+
   const rightToggle = rightAvailable && (
     <button
       type="button"
@@ -122,7 +155,7 @@ export function TopBar({
   if (compact) {
     return (
       <header className="topbar topbar-compact">
-        {menuButton}
+        {!phone && menuButton}
         {titleArea}
         {infoButton}
         <button
@@ -135,6 +168,12 @@ export function TopBar({
         >
           {dark ? <SunIcon /> : <MoonIcon />}
         </button>
+        {phone && onSettings && (
+          <button type="button" className="btn ghost icon" aria-label="Settings" title="Settings" aria-haspopup="dialog" onClick={onSettings}>
+            <GearIcon />
+          </button>
+        )}
+        {fullscreenButton}
         {!phone && rightToggle}
       </header>
     )
@@ -148,8 +187,8 @@ export function TopBar({
         alignItems: 'center',
         gap: 12,
         flexWrap: 'wrap',
-        minHeight: 60,
-        padding: '10px 20px',
+        minHeight: 64,
+        padding: '10px var(--page-x)',
         borderBottom: '1px solid var(--border)',
       }}
     >
@@ -191,6 +230,7 @@ export function TopBar({
           <span style={{ width: 16, height: 16, borderRadius: 999, background: 'var(--accent)' }} />
         </span>
       </button>
+      {fullscreenButton}
       {rightToggle}
     </header>
   )

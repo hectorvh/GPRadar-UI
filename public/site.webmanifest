@@ -1,5 +1,5 @@
 {
-  "name": "GPRadar · Hyperbola detector",
+  "name": "GPRadar",
   "short_name": "GPRadar",
   "description": "Detect hyperbolas in ground-penetrating radar B-scans with a YOLO model.",
   "start_url": "/",

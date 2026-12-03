@@ -1,5 +1,6 @@
 /** Inline SVG icons from the mockup (decorative: aria-hidden). */
 import type { CSSProperties } from 'react'
+import type { InputKind } from '../lib/types'
 import {
   LOGO_BRACKETS,
   LOGO_HYPERBOLA,
@@ -38,29 +39,53 @@ export const LogoIcon = ({ size = 30 }: { size?: number }) => (
 const mini = (color = 'var(--muted)') =>
   ({ fill: 'none', stroke: color, strokeWidth: MINI_STROKE, strokeLinecap: 'round', strokeLinejoin: 'round', flex: '0 0 auto' }) as const
 
-/** Mini icon: one analysis (one B-scan) = the logo's brackets and hyperbola, plus the detected apex. */
-export const AnalysisIcon = ({ size = 16 }: { size?: number }) => (
-  <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true" style={mini()}>
+/**
+ * Mini icon: one analysis (one B-scan) = the logo's brackets and hyperbola, plus the detected apex.
+ * The mini icons are muted by default; `color` (e.g. currentColor in the phone bottom nav) overrides it.
+ */
+export const AnalysisIcon = ({ size = 16, color = 'var(--muted)' }: { size?: number; color?: string }) => (
+  <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true" style={mini(color)}>
     <path d={MINI_ANALYSIS_BRACKETS} />
     <path d={LOGO_HYPERBOLA} />
-    <circle cx="16" cy="12" r="2.4" fill="var(--muted)" stroke="none" />
+    <circle cx="16" cy="12" r="2.4" fill={color} stroke="none" />
   </svg>
 )
 
 /** Mini icon: a project = several analyses stacked (a frame behind the logo mark). */
-export const ProjectIcon = ({ size = 16 }: { size?: number }) => (
-  <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true" style={mini()}>
+export const ProjectIcon = ({ size = 16, color }: { size?: number; color?: string }) => (
+  <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true" style={mini(color)}>
     <path d={MINI_PROJECT_FRAME} />
     <path d={MINI_PROJECT_BRACKETS} />
     <path d={MINI_PROJECT_HYPERBOLA} />
   </svg>
 )
 
-/** Mini icon: a bundled sample (a scan in a frame); dashed hyperbola = simulated with gprMax. */
-export const SampleIcon = ({ size = 16, simulated = false }: { size?: number; simulated?: boolean }) => (
-  <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true" style={mini()}>
+/**
+ * Mini icon: a bundled sample (a scan in a frame); dashed hyperbola = simulated with gprMax.
+ * Pass the sample's kind: only gprmax is simulated (an image or a field record is real data).
+ */
+export const SampleIcon = ({
+  size = 16,
+  kind,
+  simulated = kind === 'gprmax',
+  color,
+}: {
+  size?: number
+  kind?: InputKind
+  simulated?: boolean
+  color?: string
+}) => (
+  <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true" style={mini(color)}>
     <rect x="4" y="5" width="24" height="22" rx="4" />
     <path d={MINI_SAMPLE_HYPERBOLA} strokeDasharray={simulated ? '3 3.2' : undefined} />
+  </svg>
+)
+
+/** Home (phone bottom nav): a house outline, roof and body, with a door opening. */
+export const HomeIcon = ({ size = 24 }: { size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" style={line(1.8, 'currentColor', { strokeLinecap: 'round', strokeLinejoin: 'round', flex: '0 0 auto' })}>
+    <path d="M3.5 11 12 4l8.5 7" />
+    <path d="M5.5 9.5V20h4.5v-5h4v5h4.5V9.5" />
   </svg>
 )
 
@@ -114,6 +139,20 @@ export const SunIcon = () => (
   <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style={line(1.8, 'currentColor', { strokeLinecap: 'round' })}>
     <circle cx="12" cy="12" r="4" />
     <path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4" />
+  </svg>
+)
+
+/** Enter full screen: two diagonal arrows pointing out (top right, bottom left). */
+export const FullscreenIcon = () => (
+  <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style={line(1.8, 'currentColor', { strokeLinecap: 'round' })}>
+    <path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7" />
+  </svg>
+)
+
+/** Leave full screen: the same two arrows pointing in. */
+export const ExitFullscreenIcon = () => (
+  <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style={line(1.8, 'currentColor', { strokeLinecap: 'round' })}>
+    <path d="M14 4v6h6M14 10l7-7M10 20v-6H4M10 14l-7 7" />
   </svg>
 )
 
@@ -219,6 +258,39 @@ export const MoveIcon = () => (
     <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7zM10 13h6M13 10l3 3-3 3" />
   </svg>
 )
+
+/**
+ * One setting back to the run on screen: a counter-clockwise circular arrow,
+ * about three quarters of a turn, with the arrowhead at the start of the stroke.
+ */
+export const ResetIcon = ({ size = 14 }: { size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" style={line(1.8, 'currentColor', { strokeLinecap: 'round', strokeLinejoin: 'round' })}>
+    <path d="M15.2 3.2 12 5.6 15.2 8" />
+    <path d="M12 5.6A6.4 6.4 0 1 0 18.4 12" />
+  </svg>
+)
+
+/**
+ * Ghost icon that puts one setting back. The slot stays 24px while a result is shown,
+ * so the row does not move when the icon appears.
+ */
+export function ResetSlot({ name, value, changed, onReset }: { name: string; value: string; changed: boolean; onReset: () => void }) {
+  return (
+    <span className="reset-slot">
+      {changed && (
+        <button
+          type="button"
+          className="reset-setting"
+          aria-label={`Reset ${name} to the run's value`}
+          title={`Back to the value used in this run (${value})`}
+          onClick={onReset}
+        >
+          <ResetIcon />
+        </button>
+      )}
+    </span>
+  )
+}
 
 export const PlayIcon = () => (
   <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" style={{ fill: 'currentColor', flex: '0 0 auto' }}>

@@ -16,7 +16,7 @@ export function sourceTitle(source: Source | null): string {
 export function kindLabel(source: Source | null): string {
   if (!source) return 'No input'
   const kind = sourceKind(source)
-  if (source.type === 'sample') return kind === 'image' ? 'Real scan · image' : 'Raw · gprMax (simulated)'
+  if (source.type === 'sample') return kind === 'gprmax' ? 'Raw · gprMax (simulated)' : sampleKindLabel(kind ?? 'image')
   return kind === 'image' ? 'Image' : 'Raw file'
 }
 
@@ -35,5 +35,7 @@ export function shortCitation(citation: string): string {
 
 /** One-line description of a bundled sample's data type. */
 export function sampleKindLabel(kind: InputKind): string {
-  return kind === 'image' ? 'Real scan · image' : 'Simulated · gprMax'
+  if (kind === 'image') return 'Real scan · image'
+  if (kind === 'field') return 'Field data · raw record'
+  return 'Simulated · gprMax'
 }

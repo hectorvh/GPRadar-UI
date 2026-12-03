@@ -26,7 +26,14 @@ a:hover { color: var(--text); }
 /* main column: top bar, scrolling content (and on phones the bottom action bar) */
 .main { flex: 999 1 560px; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .main-scroll { flex: 1; min-height: 0; }
-.main-inner { display: flex; flex-direction: column; gap: 16px; padding: 20px; max-width: 1200px; width: 100%; margin: 0 auto; }
+/* Page spacing, on an 8 px grid. --page-x/--page-y: space between the column edges and the content;
+   --panel-top: above the first line of the right panel;
+   --section-gap: between stacked blocks (banner, step 1, viewer, table). Tablets and phones below. */
+:root { --page-x: 32px; --page-y: 28px; --section-gap: 24px; --panel-x: 20px; --panel-y: 24px; --panel-top: 40px; --card-pad: 24px; }
+.main-inner {
+  display: flex; flex-direction: column; gap: var(--section-gap); padding: var(--page-y) var(--page-x) calc(var(--page-y) + 8px);
+  max-width: 1200px; width: 100%; margin: 0 auto;
+}
 
 /* buttons */
 .btn {
@@ -44,6 +51,27 @@ a.btn:hover { color: var(--text); }
 .btn.ghost:hover { background: var(--hover); }
 .btn:disabled, .btn[aria-disabled="true"] { cursor: not-allowed; opacity: .55; }
 .btn.primary:disabled:hover, .btn.signin[aria-disabled="true"]:hover { opacity: .55; }
+.run-buttons { display: flex; flex-direction: column; gap: 8px; }
+.run-buttons.inline { flex-direction: row; flex-wrap: wrap; }
+/* The setup panel fills the column, so a short Detector-only setup still pins the footer. */
+.inputpanel { min-height: 100%; }
+/* Run buttons at the bottom of the setup panel (and phone sheet): they stay in view
+   while the rest scrolls. The negative margins take the footer over the panel's own padding,
+   so nothing shows through around or below it. */
+.run-footer {
+  --foot-l: var(--panel-x); --foot-r: var(--panel-x); --foot-y: var(--panel-y);
+  position: sticky; bottom: calc(-1 * var(--foot-y)); z-index: 1; display: flex; flex-direction: column; gap: 6px;
+  /* auto pushes the footer to the bottom of a short panel; sticky keeps it there when the rest scrolls. */
+  margin: auto calc(-1 * var(--foot-r)) calc(-1 * var(--foot-y)) calc(-1 * var(--foot-l)); padding: 12px var(--foot-r) var(--foot-y) var(--foot-l);
+  background: var(--side);
+}
+/* Soft edge above the footer instead of a line: content scrolling under it blurs and fades out. */
+.run-footer::before {
+  content: ""; position: absolute; left: 0; right: 0; bottom: 100%; height: 28px; pointer-events: none;
+  background: linear-gradient(to bottom, transparent, var(--side));
+  -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px);
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000); mask-image: linear-gradient(to bottom, transparent, #000);
+}
 .btn.sm { min-height: 32px; padding: 0 10px; font-size: 13px; }
 .icon { width: 36px; padding: 0; }
 
@@ -82,6 +110,17 @@ a.btn:hover { color: var(--text); }
   background: var(--box); color: var(--box-label-ink);
 }
 .box.sel .tag { background: var(--box-selected); }
+/* Pipe names sit above the circle, same chip as a detection tag.
+   A focus ring on the SVG circle is drawn in metres and covers the page, so the mark turns the ring off. */
+.pipe-mark, .pipe-mark:focus, .pipe-mark:focus-visible { outline: none; }
+.pipe-mark:focus-visible [data-ring] { stroke-width: 4px; }
+.pipe-tag {
+  position: absolute; z-index: 1; margin: 0; border: 0; cursor: pointer; white-space: nowrap;
+  font: 500 11px/18px "JetBrains Mono", ui-monospace, monospace; padding: 0 6px; border-radius: 3px;
+  background: var(--box); color: var(--box-label-ink);
+}
+.pipe-tag.sel { background: var(--box-selected); }
+.pipe-tag:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
 /* label inside the box when the box touches the top edge */
 .box.top .tag { top: 0; left: 0; }
 
@@ -109,6 +148,23 @@ a.btn:hover { color: var(--text); }
   background: var(--surface); color: var(--text); min-width: 0;
 }
 .field input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+/* Input and its reset slot on one row. The slot is reserved while a result is shown. */
+.field-input { display: flex; align-items: center; gap: 4px; }
+.field-input > input, .field-input > output { flex: 1 1 auto; min-width: 0; }
+.reset-slot { flex: 0 0 24px; width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; }
+/* Step title, then its description. The reset slot stays on the title line.
+   The gain toggle sits on that line and drops under the title only when the panel is narrow. */
+.step-row { display: flex; flex-direction: column; gap: 2px; }
+.step-head { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; row-gap: 4px; }
+.step-titleline { display: flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; }
+.step-titleline > label { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.step-titleline .reset-slot { margin-left: auto; }
+.step-help { margin: 0; padding-left: 28px; font-size: 12px; color: var(--muted); }
+.reset-setting {
+  width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: transparent;
+  color: var(--muted); cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+}
+.reset-setting:hover, .reset-setting:focus-visible { color: var(--accent); background: transparent; }
 .field input[aria-invalid="true"] { border-color: var(--warn-border); }
 .field-error { font-size: 11px; color: var(--warn-ink); }
 
@@ -139,6 +195,20 @@ table.det tr.sel td { background: var(--sel); }
 .src { font-size: 11px; color: var(--muted); }
 input[type=range] { accent-color: var(--accent); width: 160px; }
 .sec-title { font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); margin: 0; }
+/* Whole header row of a collapsible setup section. The chevron sits at the right, muted. */
+.sec-toggle {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%;
+  min-height: 32px; padding: 0; border: 0; background: transparent; color: inherit; cursor: pointer; font: inherit; text-align: left;
+}
+.sec-chevron { color: var(--muted); display: inline-flex; }
+/* Unit beside a number, inside the box, so it stays put when the box is narrow. */
+.unit-box { position: relative; flex: 1 1 auto; min-width: 0; display: flex; }
+.unit-box > input, .unit-box > output { width: 100%; }
+.unit-box.has-unit > input, .unit-box.has-unit > output { padding-right: 52px; }
+.unit-box .unit {
+  position: absolute; right: 10px; top: 0; bottom: 0; display: flex; align-items: center;
+  font-size: 12px; color: var(--muted); pointer-events: none;
+}
 
 /* notes, warnings */
 .note {
@@ -195,7 +265,7 @@ input[type=range] { accent-color: var(--accent); width: 160px; }
 
 /* first screen (EmptyState) */
 .empty {
-  display: flex; flex-direction: column; gap: 22px; padding: 28px; border-radius: 12px;
+  display: flex; flex-direction: column; gap: var(--section-gap); padding: calc(var(--card-pad) + 4px); border-radius: 12px;
   background: var(--surface); border: 1px solid var(--border); transition: border-color .15s, box-shadow .15s;
 }
 .empty.over { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent); }
@@ -219,29 +289,37 @@ input[type=range] { accent-color: var(--accent); width: 160px; }
   border-radius: 50%; background: var(--primary); color: var(--primary-ink); font-size: 12px; font-weight: 600;
 }
 @media (prefers-reduced-motion: reduce) { .empty, .sample-card { transition: none; } }
+.home-intro { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.home-panel {
+  flex: 0 0 auto; min-height: 0; display: flex; flex-direction: column; gap: var(--section-gap); padding: var(--panel-top) var(--panel-x) var(--panel-y);
+  background: var(--side); border-left: 1px solid var(--border);
+}
+.home-panel .home-intro h2 { font-size: 19px !important; }
+.home-panel .home-intro p { font-size: 14px; }
+.home-panel .steps { grid-template-columns: minmax(0, 1fr); }
 
-/* home: prototype banner (TU Dublin MPhil application) and MPhil card */
+/* prototype banner (TU Dublin MPhil application): Home, analysis and project screens */
 .proto-banner {
-  display: flex; align-items: center; gap: 16px; padding: 12px 16px; margin: -6px -6px 0;
-  border-radius: 10px; background: var(--note-bg); border: 1px solid var(--border); font-size: 13px;
+  display: flex; align-items: center; gap: 24px; padding: 20px var(--card-pad);
+  border-radius: 10px; background: var(--note-bg); border: 1px solid var(--border); font-size: 15px; line-height: 1.45;
 }
 .tud-logo {
-  display: inline-flex; align-items: center; flex: 0 0 auto; min-height: 52px; padding-right: 16px; border-right: 1px solid var(--border);
+  display: inline-flex; align-items: center; flex: 0 0 auto; min-height: 68px; padding-right: 20px; border-right: 1px solid var(--border);
 }
-.tud-logo img { height: 52px; width: auto; display: block; }
+.tud-logo img { height: 68px; width: auto; display: block; }
 /* TUD_LOGO_MODE 'text': the name in the logo slot, same height, in the mark colour */
-.tud-text { display: inline-flex; align-items: center; height: 52px; font-size: 20px; font-weight: 700; white-space: nowrap; color: var(--logo-mark); }
+.tud-text { display: inline-flex; align-items: center; height: 68px; font-size: 22px; font-weight: 700; white-space: nowrap; color: var(--logo-mark); }
 .gh-inline { display: inline; }
-.gh-inline svg { width: 14px; height: 14px; vertical-align: -2px; }
+.gh-inline svg { width: 15px; height: 15px; vertical-align: -2px; }
 :root[data-theme="light"] .tud-dark, :root[data-theme="dark"] .tud-light { display: none; }
-.proto-text { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; min-width: 0; color: var(--text); }
+.proto-text { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0; color: var(--text); }
 .proto-badge {
   font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; padding: 2px 8px; border-radius: 999px;
   color: var(--accent); background: var(--sel); border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
 }
 .home-try { display: flex; flex-direction: column; gap: 22px; min-width: 0; }
 @media (max-width: 640px) {
-  .proto-banner { flex-direction: column; align-items: flex-start; gap: 10px; margin: 0; }
+  .proto-banner { flex-direction: column; align-items: flex-start; gap: 12px; padding: 16px; }
   .tud-logo { padding-right: 0; border-right: 0; }
 }
 
@@ -301,6 +379,13 @@ input[type=range] { accent-color: var(--accent); width: 160px; }
 .dialog-body { display: flex; flex-direction: column; gap: 16px; padding: 18px 20px 20px; }
 .dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .info-block { display: flex; flex-direction: column; gap: 8px; padding-top: 14px; border-top: 1px solid var(--border); font-size: 13px; }
+/* About box: software links in a two-column grid, licence as a small muted tag under each name */
+.info-links { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 12px 24px; }
+.info-links .sec-title { align-self: center; }
+.info-links li { display: flex; flex-direction: column; gap: 2px; }
+.info-license { font-size: 11px; letter-spacing: .02em; color: var(--muted); }
+.info-license a { color: inherit; }
+.info-license a:hover { color: var(--text); }
 .or { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--muted); }
 .or::before, .or::after { content: ""; flex: 1; height: 1px; background: var(--border); }
 
@@ -345,7 +430,7 @@ input[type=range] { accent-color: var(--accent); width: 160px; }
 
 /* step 1 (input) in the main column */
 .input-step { display: flex; flex-direction: column; gap: 10px; }
-.input-step.card { padding: 16px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); }
+.input-step.card { padding: var(--card-pad); border-radius: 12px; background: var(--surface); border: 1px solid var(--border); }
 
 /* project window */
 .project-view {
@@ -417,6 +502,18 @@ input[type=range] { accent-color: var(--accent); width: 160px; }
   background: var(--danger-bg); border: 1px solid var(--danger-border); color: var(--text);
 }
 
+/* Full screen shows only the central view (stage tabs and the active tab's viewer): no side menu,
+   setup panel or top bar. The app background and theme colours fill the screen. */
+.central-view { position: relative; min-width: 0; }
+.central-view:fullscreen {
+  box-sizing: border-box; width: 100%; height: 100%; overflow: auto;
+  padding: 56px var(--page-x) var(--page-x);
+  background: var(--bg); color: var(--text);
+}
+:root[data-theme="light"] .central-view::backdrop { background: #F5F7F8; }
+:root[data-theme="dark"] .central-view::backdrop { background: #001A25; }
+.central-view .fs-exit { position: absolute; top: 8px; right: 8px; z-index: 2; }
+
 /* ---- phones and tablets (v2) ----
    Breakpoints come from src/lib/breakpoints.ts (phone ≤ 640, tablet 641–1024,
    desktop ≥ 1025); breakpoints.test.ts checks that only these widths appear here. */
@@ -433,7 +530,7 @@ input[type=range] { accent-color: var(--accent); width: 160px; }
 
 /* setup bottom sheet (phones) */
 .sheet {
-  position: fixed; inset: auto 0 0 0; margin: 0; width: 100%; max-width: 100%; max-height: 85dvh; padding: 0;
+  position: fixed; inset: auto 0 0 0; margin: 0; width: 100%; max-width: 100%; height: 85dvh; max-height: 85dvh; padding: 0;
   display: flex; flex-direction: column; border: 1px solid var(--border); border-bottom: 0; border-radius: 16px 16px 0 0;
   background: var(--side); color: var(--text); box-shadow: 0 -12px 40px rgba(0, 20, 30, .3);
 }
@@ -441,8 +538,11 @@ input[type=range] { accent-color: var(--accent); width: 160px; }
 .sheet-handle { flex: none; width: 40px; height: 4px; margin: 8px auto 0; border-radius: 2px; background: var(--border); }
 .sheet-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 8px 4px 16px; }
 .sheet-body {
-  min-height: 0; display: flex; flex-direction: column; gap: 20px;
+  flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 20px;
   padding: 4px max(16px, env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+}
+.sheet-body .run-footer {
+  --foot-l: max(16px, env(safe-area-inset-left)); --foot-r: max(16px, env(safe-area-inset-right)); --foot-y: calc(16px + env(safe-area-inset-bottom));
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -492,8 +592,40 @@ input[type=range] { accent-color: var(--accent); width: 160px; }
 .action-bar .btn { min-height: 48px; }
 .action-bar .grow { flex: 1; }
 
+/* Phones: bottom navigation (added). A floating pill over the page; the action bar sits right
+   above it, and the page leaves room for both. Dialogs and the setup sheet (top layer) cover it. */
+.layout-phone { --bnav-h: 64px; --bnav-space: calc(var(--bnav-h) + 20px + env(safe-area-inset-bottom)); }
+.layout-phone .main { padding-bottom: var(--bnav-space); }
+/* With an action bar, its background runs down behind the pill: the bar's buttons sit right above
+   the nav, and no page content shows between or under them. */
+.layout-phone .main:has(> .action-bar) { padding-bottom: 0; }
+.layout-phone .action-bar { padding-bottom: calc(var(--bnav-space) + 2px); }
+.bottom-nav {
+  position: fixed; z-index: 6; left: max(12px, env(safe-area-inset-left)); right: max(12px, env(safe-area-inset-right));
+  bottom: calc(12px + env(safe-area-inset-bottom)); height: var(--bnav-h, 64px);
+  display: flex; gap: 4px; padding: 6px; border-radius: 999px;
+  background: var(--surface); border: 1px solid var(--border); box-shadow: 0 8px 24px rgba(0, 20, 30, .22);
+}
+.bnav-item {
+  flex: 1 1 0; min-width: 0; min-height: 44px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  padding: 0 4px; border: 0; border-radius: 999px; background: transparent; color: var(--muted);
+  font: inherit; font-size: 12px; font-weight: 600; line-height: 1.15; cursor: pointer; transition: background-color .15s;
+}
+.bnav-item.on { background: var(--sel); color: var(--text); }
+.bnav-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.bnav-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) { .bnav-item { transition: none; } }
+
+/* Phones: Samples, Projects and Analyses as pages (added) */
+.nav-page { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.nav-page-head { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.nav-page-head h2 { font-size: 20px; font-weight: 700; }
+.nav-page-list { display: flex; flex-direction: column; gap: 4px; }
+.topbar-brand { display: inline-flex; align-items: center; gap: 8px; margin: 0 0 0 10px; font-size: 16px; font-weight: 700; }
+
 /* Phones and tablets: touch sizes (at least 44 x 44 px) and no hover-only controls. */
 @media (max-width: 1024px) {
+  :root { --page-x: 24px; --page-y: 24px; --section-gap: 20px; --panel-x: 16px; --panel-y: 20px; --panel-top: 32px; --card-pad: 20px; }
   .btn, .btn.sm, .seg button, .tab, .proj, .proj-open, .sec-toggle, .menu-item, .title-btn, .title-input, .crumb, .field input { min-height: 44px; }
   .icon, .btn.sm.icon, .btn.icon.signin-min, .title-menu { width: 44px; min-height: 44px; }
   .proj-dots, .sec-action { width: 44px; height: 44px; margin-right: 0; }
@@ -529,10 +661,11 @@ input[type=range] { accent-color: var(--accent); width: 160px; }
   .app { display: block; height: auto; min-height: 100dvh; overflow: visible; }
   .main { min-height: 100dvh; }
   .main-scroll { flex: 1 0 auto; overflow: visible; }
-  .main-inner { padding: 12px; gap: 12px; }
+  :root { --page-x: 16px; --page-y: 16px; --section-gap: 16px; --card-pad: 16px; }
+  .main-inner { padding: var(--page-y) var(--page-x); gap: var(--section-gap); }
 
 
-  .empty { padding: 16px; gap: 18px; }
+  .empty { padding: 20px; gap: 20px; }
   .viewer { scroll-margin-top: 64px; }
 
   .project-view { padding: 14px; }
