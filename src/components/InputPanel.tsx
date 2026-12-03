@@ -8,6 +8,7 @@ import { ModeToggle } from './ModeToggle'
 import { StepsSlot } from './StepChecklist'
 import type { RunSteps } from '../lib/runSteps'
 import { RunButtons } from './RunButtons'
+import { ResetSlot } from './icons'
 
 interface SetupProps {
   /** The chosen input (step 1 lives in the main column); used for mode warnings and Run info. */
@@ -29,13 +30,11 @@ interface SetupProps {
   modelRevision: string | null
   /** The shown result's metadata: prefilled values and their source badges. */
   shownMeta: ShownMeta | null
-  /** Set while a result is shown: Reset goes back to its mode, steps and values once something changed. */
-  rerun?: {
-    /** Mode, a processing step or a metadata value differs from the shown result. */
-    changed: boolean
-    /** Back to the shown result's mode and values. */
-    onReset: () => void
-  } | null
+  /**
+   * The shown run, for a reset icon on each setting that differs.
+   * Null when no result is on screen.
+   */
+  shownRun?: { mode: Mode; migrate: boolean; meta: MetaStrings; pair: PairField } | null
   /** Migrate after detection. On by default. A project batch does not show this. */
   migrate?: boolean
   onMigrate?: (on: boolean) => void
@@ -114,17 +113,26 @@ function MigrateChoice(p: SetupProps & { kind: InputKind | null }) {
   const imageDetector = p.mode === 'detector' && kind === 'image'
   const locked = p.migrateApi === false || imageDetector
   const hint = p.migrateApi === false ? 'migration needs API 2.0' : 'Images are not migrated in detector mode'
+  const on = p.migrate !== false
+  const shown = p.shownRun?.migrate
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-      <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
-        <input
-          type="checkbox"
-          checked={p.migrate !== false}
-          disabled={locked}
-          onChange={(e) => p.onMigrate?.(e.target.checked)}
-        />
-        Migrate after detection
-      </label>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
+          <input
+            type="checkbox"
+            checked={on}
+            disabled={locked}
+            onChange={(e) => p.onMigrate?.(e.target.checked)}
+          />
+          Migrate after detection
+        </label>
+        {shown != null && (
+          <span style={{ marginLeft: 'auto' }}>
+            <ResetSlot name="Migrate after detection" value={shown ? 'on' : 'off'} changed={on !== shown} onReset={() => p.onMigrate?.(shown)} />
+          </span>
+        )}
+      </div>
       {locked && <p style={{ margin: 0, fontSize: 12, color: 'var(--muted)' }}>{hint}</p>}
     </div>
   )
@@ -139,7 +147,7 @@ export function SetupFields(p: SetupProps) {
     <>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         <p className="sec-title">2 · Processing</p>
-        <ModeToggle mode={p.mode} onMode={p.onMode} kind={p.batch ? p.batch.kind : kind} modes={p.modes} />
+        <ModeToggle mode={p.mode} onMode={p.onMode} kind={p.batch ? p.batch.kind : kind} modes={p.modes} shownMode={p.shownRun?.mode ?? null} />
         {p.batch && (
           <p style={{ margin: 0, fontSize: 12, color: 'var(--muted)' }}>
             Applies to every selected B-scan{p.batch.kind === null && p.batch.count > 1 ? ' (they mix images and raw records)' : ''}
@@ -157,6 +165,7 @@ export function SetupFields(p: SetupProps) {
         onChange={p.onMeta}
         errors={p.metaErrors}
         shown={p.shownMeta}
+        run={p.shownRun ? { strings: p.shownRun.meta, pair: p.shownRun.pair } : null}
         {...p.metaOptions}
       />
 
@@ -200,11 +209,6 @@ export function SetupFields(p: SetupProps) {
       {!p.batch && (
         <div className="run-footer">
           <RunButtons steps={p.steps} run={p.run} />
-          {p.rerun?.changed && (
-            <button type="button" className="linkbtn" style={{ alignSelf: 'flex-start' }} onClick={p.rerun.onReset}>
-              Reset
-            </button>
-          )}
         </div>
       )}
     </>

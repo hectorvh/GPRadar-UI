@@ -22,8 +22,9 @@
   an analysis opens.
 - Metadata in the right panel while a result is shown: prefilled with the
   values the run used, each with its source (*file*, *you* or *default*).
-  Changing a value or the mode enables *Re-run with these values*; *Reset*
-  goes back to the result's values. A re-run sends the values the user set;
+  Changing a value or the mode enables *Re-run with these values*. Each
+  changed setting has its own reset icon (back to the value of the shown
+  run); the Reset button is gone. A re-run sends the values the user set;
   file and default values are resolved again by the API.
 - **+** in the Analyses heading of the side menu (*New analysis*), also in the
   drawer.
@@ -37,7 +38,8 @@
   Preprocessing tabs; *Run detection* is enabled after it and shows the
   Detections tab and the table. In the full pipeline the detections come with
   the processed radargram (one request to the API), and *Run detection* shows
-  them. Detector only keeps a single *Run detection*. Ctrl + Enter runs the
+  them. Detector only keeps a single *Run detection*. The buttons have no
+  step numbers. Ctrl + Enter runs the
   next step; on phones, so does the action bar's run button.
 - Home and the analysis screen are separate. Home: banner, example figure and
   samples, with the title, intro and steps in the right panel (desktop and
@@ -102,7 +104,8 @@
 - Home has no upload area; the sample cards are at the end of the page.
   *New analysis* (side menu) opens the analysis screen.
 - *Re-run with these values* is replaced by the Run buttons in the setup
-  panel, which re-run the same input at any time (*Reset* stays).
+  panel, which re-run the same input at any time. The Run buttons read
+  *Run processing* and *Run detection*, without step numbers.
 - Step 1 (input) is hidden once a run starts: the results sit under the
   banner, and steps 2 and 3 re-run the same input.
 - Projects and Analyses headings in the side menu show a counter like
@@ -129,8 +132,10 @@
   gets the stored result.
 - SEC is left of AGC in the gain toggle. The SEC note under the gain ("The
   detector was trained on AGC-style images…") is gone.
-- The Run buttons (and *Reset*) stay at the bottom of the right panel and
-  of the phone setup sheet while the rest scrolls; *Run info* is above them.
+- The Run buttons stay at the bottom of the right panel and of the phone
+  setup sheet while the rest scrolls; *Run info* is above them. Each changed
+  setting has its own reset icon (back to the value of the shown run); the
+  Reset button is gone.
 - A blank SEC field is sent as the API's value (2 dB/m, 60 dB, power 1),
   not as 0.
 - Metadata ranges match GPRadar-API (`app/axes.py`): frequency 10–3000 MHz,

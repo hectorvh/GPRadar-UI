@@ -36,8 +36,8 @@ export function RunButtons({ steps, run, size = 'panel' }: { steps: RunSteps; ru
 
   return (
     <div className={'run-buttons' + (size === 'inline' ? ' inline' : '')}>
-      {full && button('process', '1 · Run processing', steps.canProcess, steps.onProcess, steps.processTitle)}
-      {button('detect', full ? '2 · Run detection' : 'Run detection', steps.canDetect, steps.onDetect, steps.detectTitle)}
+      {full && button('process', 'Run processing', steps.canProcess, steps.onProcess, steps.processTitle)}
+      {button('detect', 'Run detection', steps.canDetect, steps.onDetect, steps.detectTitle)}
     </div>
   )
 }

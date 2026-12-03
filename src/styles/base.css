@@ -53,7 +53,7 @@ a.btn:hover { color: var(--text); }
 .btn.primary:disabled:hover, .btn.signin[aria-disabled="true"]:hover { opacity: .55; }
 .run-buttons { display: flex; flex-direction: column; gap: 8px; }
 .run-buttons.inline { flex-direction: row; flex-wrap: wrap; }
-/* Run buttons and Reset at the bottom of the setup panel (and phone sheet): they stay in view
+/* Run buttons at the bottom of the setup panel (and phone sheet): they stay in view
    while the rest scrolls. The negative margins take the footer over the panel's own padding,
    so nothing shows through around or below it. */
 .run-footer {
@@ -134,6 +134,15 @@ a.btn:hover { color: var(--text); }
   background: var(--surface); color: var(--text); min-width: 0;
 }
 .field input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+/* Input and its reset slot on one row. The slot is reserved while a result is shown. */
+.field-input { display: flex; align-items: center; gap: 4px; }
+.field-input > input, .field-input > output { flex: 1 1 auto; min-width: 0; }
+.reset-slot { flex: 0 0 24px; width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; }
+.reset-setting {
+  width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: transparent;
+  color: var(--muted); cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+}
+.reset-setting:hover, .reset-setting:focus-visible { color: var(--accent); background: transparent; }
 .field input[aria-invalid="true"] { border-color: var(--warn-border); }
 .field-error { font-size: 11px; color: var(--warn-ink); }
 

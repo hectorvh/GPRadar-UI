@@ -1,5 +1,6 @@
 import { createContext, useContext, useId, useState, type ReactNode } from 'react'
 import { STEP_NAMES, type GainMethod, type InputKind, type Mode, type Processing, type ProcessingParameters, type StepChoice, type StepName } from '../lib/types'
+import { ResetSlot } from './icons'
 
 /**
  * The five preprocessing steps, in the order the server always runs them.
@@ -15,6 +16,10 @@ export interface StepsControl {
   supportsSteps: boolean
   /** The last run, when the response included one. */
   processing: Processing | null
+  /** The shown run's steps. Null when no result is on screen: no reset icons. */
+  baseline?: StepChoice | null
+  /** Puts the gain method back, including where it came from (default, user or saved). */
+  resetGain?: () => void
 }
 
 const StepsContext = createContext<StepsControl | null>(null)
@@ -126,6 +131,30 @@ function StepRow({ control, step }: RowProps) {
           {status && <span className="src">{status}</span>}
         </label>
         {step === 'gain' && <GainToggle control={control} />}
+        {step === 'gain' && control.baseline && (
+          <ResetSlot
+            name="Gain method"
+            value={control.baseline.gain === 'sec' ? 'SEC' : 'AGC'}
+            changed={control.choice.gain !== control.baseline.gain}
+            onReset={() => control.resetGain?.()}
+          />
+        )}
+        {control.baseline && (
+          <span style={{ marginLeft: step === 'gain' ? undefined : 'auto' }}>
+            <ResetSlot
+              name={LABELS[step]}
+              value={control.baseline.enabled.includes(step) ? 'on' : 'off'}
+              changed={control.choice.enabled.includes(step) !== control.baseline.enabled.includes(step)}
+              onReset={() => {
+                const was = control.baseline!.enabled.includes(step)
+                const enabled = was
+                  ? STEP_NAMES.filter((s) => s === step || control.choice.enabled.includes(s))
+                  : control.choice.enabled.filter((s) => s !== step)
+                control.onChange({ ...control.choice, enabled })
+              }}
+            />
+          </span>
+        )}
       </div>
       {help && <p style={helpStyle}>{help}</p>}
       {step === 'gain' && <GainDetail control={control} />}
@@ -163,9 +192,9 @@ function GainDetail({ control }: { control: StepsControl }) {
       {sec && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingLeft: 28, opacity: gainOn ? 1 : 0.45 }}>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8 }}>
-            <SecField label="Attenuation (dB/m)" aria="SEC attenuation (dB/m)" value={control.choice.sec_attenuation_db_m} disabled={!gainOn} onChange={(v) => setSec('sec_attenuation_db_m', v)} />
-            <SecField label="Max gain (dB)" aria="SEC max gain (dB)" value={control.choice.sec_max_gain_db} disabled={!gainOn} onChange={(v) => setSec('sec_max_gain_db', v)} />
-            <SecField label="Power" aria="SEC power" value={control.choice.sec_power} disabled={!gainOn} onChange={(v) => setSec('sec_power', v)} />
+            <SecField label="Attenuation (dB/m)" aria="SEC attenuation (dB/m)" value={control.choice.sec_attenuation_db_m} restore={control.baseline?.sec_attenuation_db_m} disabled={!gainOn} onChange={(v) => setSec('sec_attenuation_db_m', v)} />
+            <SecField label="Max gain (dB)" aria="SEC max gain (dB)" value={control.choice.sec_max_gain_db} restore={control.baseline?.sec_max_gain_db} disabled={!gainOn} onChange={(v) => setSec('sec_max_gain_db', v)} />
+            <SecField label="Power" aria="SEC power" value={control.choice.sec_power} restore={control.baseline?.sec_power} disabled={!gainOn} onChange={(v) => setSec('sec_power', v)} />
           </div>
           <p className="src" style={{ margin: 0 }}>
             Attenuation ≈ 1.69 × σ (mS/m) / √εr
@@ -176,11 +205,31 @@ function GainDetail({ control }: { control: StepsControl }) {
   )
 }
 
-function SecField({ label, aria, value, disabled, onChange }: { label: string; aria: string; value: string; disabled: boolean; onChange: (v: string) => void }) {
+function SecField({
+  label,
+  aria,
+  value,
+  restore,
+  disabled,
+  onChange,
+}: {
+  label: string
+  aria: string
+  value: string
+  /** The run's number, or null when no result is shown (no icon). */
+  restore: string | null | undefined
+  disabled: boolean
+  onChange: (v: string) => void
+}) {
   return (
     <label className="field" style={{ gap: 2 }}>
       <span>{label}</span>
-      <input aria-label={aria} inputMode="decimal" disabled={disabled} value={value} onChange={(e) => onChange(e.target.value)} />
+      <div className="field-input">
+        <input aria-label={aria} inputMode="decimal" disabled={disabled} value={value} onChange={(e) => onChange(e.target.value)} />
+        {restore != null && (
+          <ResetSlot name={label} value={restore.trim() || 'blank'} changed={value.trim() !== restore.trim()} onReset={() => onChange(restore)} />
+        )}
+      </div>
     </label>
   )
 }

@@ -259,6 +259,39 @@ export const MoveIcon = () => (
   </svg>
 )
 
+/**
+ * One setting back to the run on screen: a counter-clockwise circular arrow,
+ * about three quarters of a turn, with the arrowhead at the start of the stroke.
+ */
+export const ResetIcon = ({ size = 14 }: { size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" style={line(1.8, 'currentColor', { strokeLinecap: 'round', strokeLinejoin: 'round' })}>
+    <path d="M15.2 3.2 12 5.6 15.2 8" />
+    <path d="M12 5.6A6.4 6.4 0 1 0 18.4 12" />
+  </svg>
+)
+
+/**
+ * Ghost icon that puts one setting back. The slot stays 24px while a result is shown,
+ * so the row does not move when the icon appears.
+ */
+export function ResetSlot({ name, value, changed, onReset }: { name: string; value: string; changed: boolean; onReset: () => void }) {
+  return (
+    <span className="reset-slot">
+      {changed && (
+        <button
+          type="button"
+          className="reset-setting"
+          aria-label={`Reset ${name} to the run's value`}
+          title={`Back to the value used in this run (${value})`}
+          onClick={onReset}
+        >
+          <ResetIcon />
+        </button>
+      )}
+    </span>
+  )
+}
+
 export const PlayIcon = () => (
   <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" style={{ fill: 'currentColor', flex: '0 0 auto' }}>
     <path d="M7 4.5v15l13-7.5z" />

@@ -1,5 +1,6 @@
 import { META, derivedPair, metaSource, type MetaStrings, type PairField, type ShownMeta } from '../lib/metadata'
 import type { MetadataField, MetaSource } from '../lib/types'
+import { ResetSlot } from './icons'
 
 /** Badge text per source. */
 const SOURCE_LABEL: Record<MetaSource, string> = { file: 'file', user: 'you', sample: 'sample', default: 'default' }
@@ -28,9 +29,14 @@ interface Props {
   onPair?: (p: PairField) => void
   /** The selected sample's note from its manifest. */
   note?: string | null
+  /**
+   * The shown run's metadata, for a reset icon on each field that differs.
+   * Null when no result is on screen (a new setup, or a sample not yet run).
+   */
+  run?: { strings: MetaStrings; pair: PairField } | null
 }
 
-export function MetadataForm({ open, onToggle, values, onChange, errors, shown, extended = false, pair = 'eps_r', onPair, note }: Props) {
+export function MetadataForm({ open, onToggle, values, onChange, errors, shown, extended = false, pair = 'eps_r', onPair, note, run = null }: Props) {
   const badge = (f: MetadataField) => {
     const source = metaSource(f, values, shown)
     return (
@@ -42,21 +48,41 @@ export function MetadataForm({ open, onToggle, values, onChange, errors, shown, 
     )
   }
 
-  const field = (f: MetadataField, help?: string) => (
+  const differs = (f: MetadataField) => !!run && values[f].trim() !== run.strings[f].trim()
+  const shownText = (f: MetadataField) => run?.strings[f].trim() || 'blank'
+  // εr and velocity are one setting: the "Ground velocity from" choice and both values.
+  const pairChanged = !!run && (pair !== run.pair || differs('eps_r') || differs('velocity_m_ns'))
+  const pairText = () => {
+    if (!run) return ''
+    const n = run.strings[run.pair].trim()
+    return n ? `${PAIR_LABEL[run.pair]}, ${n}` : PAIR_LABEL[run.pair]
+  }
+  const resetPair = () => {
+    if (!run) return
+    onPair?.(run.pair)
+    onChange('eps_r', run.strings.eps_r)
+    onChange('velocity_m_ns', run.strings.velocity_m_ns)
+  }
+
+  const field = (f: MetadataField, help?: string, paired = false) => (
     <div className="field" key={f}>
       <label htmlFor={`m-${f}`}>
         {META[f].label} {badge(f)}
       </label>
-      <input
-        id={`m-${f}`}
-        inputMode="decimal"
-        autoComplete="off"
-        placeholder={META[f].placeholder}
-        value={values[f]}
-        aria-invalid={errors[f] ? true : undefined}
-        aria-describedby={[errors[f] && `m-${f}-err`, help && `m-${f}-help`].filter(Boolean).join(' ') || undefined}
-        onChange={(e) => onChange(f, e.target.value)}
-      />
+      <div className="field-input">
+        <input
+          id={`m-${f}`}
+          inputMode="decimal"
+          autoComplete="off"
+          placeholder={META[f].placeholder}
+          value={values[f]}
+          aria-invalid={errors[f] ? true : undefined}
+          aria-describedby={[errors[f] && `m-${f}-err`, help && `m-${f}-help`].filter(Boolean).join(' ') || undefined}
+          onChange={(e) => onChange(f, e.target.value)}
+        />
+        {run && !paired && <ResetSlot name={META[f].label} value={shownText(f)} changed={differs(f)} onReset={() => onChange(f, run.strings[f])} />}
+        {run && paired && <ResetSlot name="Ground velocity from" value={pairText()} changed={pairChanged} onReset={resetPair} />}
+      </div>
       {errors[f] && (
         <span className="field-error" id={`m-${f}-err`}>
           {errors[f]}
@@ -105,7 +131,7 @@ export function MetadataForm({ open, onToggle, values, onChange, errors, shown, 
                 ))}
               </div>
               <div style={grid}>
-                {field(pair, pair === 'eps_r' ? EPS_R_HELP : undefined)}
+                {field(pair, pair === 'eps_r' ? EPS_R_HELP : undefined, true)}
                 <div className="field">
                   <label htmlFor={`m-${other}`}>
                     {META[other].label} <span className="src">derived</span>

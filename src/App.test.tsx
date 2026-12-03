@@ -192,6 +192,12 @@ async function setFrequency(v: string) {
 }
 
 describe('sample runs', () => {
+  it('shows no reset icons before a result exists', async () => {
+    await chooseSample('400 MHz')
+    await setFrequency('500')
+    expect(document.querySelector('button[aria-label^="Reset "]')).toBeNull()
+  })
+
   it('running a sample shows the result but leaves the analyses unchanged', async () => {
     await pickSample()
     expect(runs).toHaveLength(1)
@@ -282,9 +288,9 @@ describe('setup of a shown result', () => {
   it('a change of mode alone enables Run processing, and it is sent', async () => {
     const full = [...document.querySelectorAll<HTMLButtonElement>('[aria-label="Processing mode"] button')].find((b) => b.textContent === 'Full pipeline')!
     await act(async () => full.click())
-    expect(panelButton('2 · Run detection')?.disabled).toBe(true)
-    expect(panelButton('1 · Run processing')?.disabled).toBe(false)
-    await act(async () => panelButton('1 · Run processing')!.click())
+    expect(panelButton('Run detection')?.disabled).toBe(true)
+    expect(panelButton('Run processing')?.disabled).toBe(false)
+    await act(async () => panelButton('Run processing')!.click())
     expect(runs[1].req.mode).toBe('full')
   })
 
@@ -296,12 +302,33 @@ describe('setup of a shown result', () => {
     expect(rerunButton()?.disabled).toBe(false)
   })
 
-  it('Reset restores the values of the shown result', async () => {
+  it('a changed metadata field shows only its reset icon, and clicking it restores that field', async () => {
+    const icon = (name: string) => document.querySelector<HTMLButtonElement>(`button[aria-label="Reset ${name} to the run's value"]`)
+    expect(icon('Frequency (MHz)')).toBeNull()
     await setFrequency('250')
-    const reset = [...document.querySelectorAll<HTMLButtonElement>('aside button')].find((b) => b.textContent === 'Reset')!
-    await act(async () => reset.click())
+    expect(icon('Frequency (MHz)')).not.toBeNull()
+    expect(icon('Frequency (MHz)')!.title).toBe('Back to the value used in this run (400)')
+    expect(icon('Time window (ns)')).toBeNull()
+    await setFrequency('180')
+    const time = document.getElementById('m-time_window_ns') as HTMLInputElement
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(time, '10')
+      time.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    expect(icon('Time window (ns)')).not.toBeNull()
+    await act(async () => icon('Frequency (MHz)')!.click())
     expect(input('frequency_mhz').value).toBe('400')
     expect(badge('frequency_mhz')).toBe('default')
+    expect(icon('Frequency (MHz)')).toBeNull()
+    expect(input('time_window_ns').value).toBe('10')
+    expect(icon('Time window (ns)')).not.toBeNull()
+    // Typing the run's value again hides the icon, with no Reset button left.
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(time, '52.5')
+      time.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    expect(icon('Time window (ns)')).toBeNull()
+    expect(document.querySelector('button[aria-label^="Reset "]')).toBeNull()
     expect([...document.querySelectorAll('aside button')].some((b) => b.textContent === 'Reset')).toBe(false)
   })
 })
@@ -383,6 +410,19 @@ describe('phones: setup sheet from the action bar while a result is shown', () =
     const footer = sheet().querySelector('.sheet-body')!.lastElementChild!
     expect(footer.classList.contains('run-footer')).toBe(true)
     expect([...footer.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Run detection'])
+  })
+
+  it('the sheet resets one field from its own icon, and the footer stays the Run button', async () => {
+    await showUtilityResult()
+    await tap(barButton('Setup')!)
+    expect(sheet().querySelector('button[aria-label^="Reset "]')).toBeNull()
+    await setFrequency('250')
+    const icon = sheet().querySelector<HTMLButtonElement>('button[aria-label="Reset Frequency (MHz) to the run\'s value"]')
+    expect(icon).not.toBeNull()
+    expect([...sheet().querySelectorAll('.run-footer button')].map((b) => b.textContent)).toEqual(['Run detection'])
+    await act(async () => icon!.click())
+    expect((sheet().querySelector('#m-frequency_mhz') as HTMLInputElement).value).toBe('400')
+    expect(sheet().querySelector('button[aria-label^="Reset "]')).toBeNull()
   })
 
   it('Escape closes the sheet and gives focus back to the Setup button', async () => {
@@ -614,8 +654,8 @@ describe('two steps in the full pipeline', () => {
 
   it('Run processing shows the processed radargram; Run detection then shows the detections', async () => {
     await chooseSample('400 MHz')
-    expect(panelButton('2 · Run detection')?.disabled).toBe(true)
-    await act(async () => panelButton('1 · Run processing')!.click())
+    expect(panelButton('Run detection')?.disabled).toBe(true)
+    await act(async () => panelButton('Run processing')!.click())
     expect(runs).toHaveLength(1)
     expect(runs[0].req).toMatchObject({ sampleId: 'g', mode: 'full' })
     await finishRun(0, { ...runResult('sim.png'), mode: 'full' })
@@ -624,14 +664,14 @@ describe('two steps in the full pipeline', () => {
     expect(tab('Preprocessing')?.getAttribute('aria-selected')).toBe('true')
     expect(tab('Detections')?.getAttribute('aria-disabled')).toBe('true')
     expect(document.querySelector('main table')).toBeNull()
-    expect(panelButton('1 · Run processing')?.disabled).toBe(false) // re-run with the same input
-    expect(panelButton('2 · Run detection')?.disabled).toBe(false)
+    expect(panelButton('Run processing')?.disabled).toBe(false) // re-run with the same input
+    expect(panelButton('Run detection')?.disabled).toBe(false)
 
-    await act(async () => panelButton('2 · Run detection')!.click())
+    await act(async () => panelButton('Run detection')!.click())
     expect(runs).toHaveLength(1) // the detections came with the processed radargram
     expect(tab('Detections')?.getAttribute('aria-selected')).toBe('true')
     expect(document.querySelector('main table tbody tr')).not.toBeNull()
-    expect(panelButton('2 · Run detection')?.disabled).toBe(true)
+    expect(panelButton('Run detection')?.disabled).toBe(true)
   })
 
   it('Ctrl + Enter runs the next step: processing, then detection', async () => {
@@ -647,17 +687,17 @@ describe('two steps in the full pipeline', () => {
 
   it('a changed value after processing needs processing again before detection', async () => {
     await chooseSample('400 MHz')
-    await act(async () => panelButton('1 · Run processing')!.click())
+    await act(async () => panelButton('Run processing')!.click())
     await finishRun(0, { ...runResult('sim.png'), mode: 'full' })
     await setFrequency('250')
-    expect(panelButton('2 · Run detection')?.disabled).toBe(true)
-    expect(panelButton('1 · Run processing')?.disabled).toBe(false)
+    expect(panelButton('Run detection')?.disabled).toBe(true)
+    expect(panelButton('Run processing')?.disabled).toBe(false)
   })
 
   it('Detector only has a single Run detection button', async () => {
     await chooseSample('Utility')
     expect(panelButton('Run detection')).toBeDefined()
-    expect(panelButton('1 · Run processing')).toBeUndefined()
+    expect(panelButton('Run processing')).toBeUndefined()
   })
 })
 
@@ -665,12 +705,12 @@ describe('results replace step 1', () => {
   it('hides step 1 while running and once a result is shown; the panel re-runs the same input', async () => {
     await chooseSample('400 MHz')
     expect(document.querySelector('section[aria-label="Input B-Scan"]')).not.toBeNull()
-    await act(async () => panelButton('1 · Run processing')!.click())
+    await act(async () => panelButton('Run processing')!.click())
     expect(document.querySelector('section[aria-label="Input B-Scan"]')).toBeNull()
     await finishRun(0, { ...runResult('sim.png'), mode: 'full' })
     expect(document.querySelector('section[aria-label="Input B-Scan"]')).toBeNull()
     expect(document.getElementById('viewer')).not.toBeNull()
-    await act(async () => panelButton('1 · Run processing')!.click())
+    await act(async () => panelButton('Run processing')!.click())
     expect(runs).toHaveLength(2)
     expect(runs[1].req).toMatchObject({ sampleId: 'g', mode: 'full' })
   })
@@ -751,7 +791,7 @@ describe('metadata with an API 2.0 backend: εr / velocity, antenna offset, samp
 
     await setField('frequency_mhz', '800')
     expect(badge('frequency_mhz')).toBe('you')
-    await act(async () => panelButton('1 · Run processing')!.click())
+    await act(async () => panelButton('Run processing')!.click())
     // the API uses the sample's own values; only the edit is sent
     expect(runs[0].req).toMatchObject({ sampleId: 'p', mode: 'full', metadata: { frequency_mhz: 800 } })
     expect(Object.keys(runs[0].req.metadata)).toEqual(['frequency_mhz'])
@@ -852,22 +892,22 @@ describe('stored sample results (API 2.1)', () => {
     expect(input('frequency_mhz').value).toBe('400')
     expect(badge('frequency_mhz')).toBe('sample')
     expect(badge('time_window_ns')).toBe('file')
-    expect(panelButton('1 · Run processing')?.disabled).toBe(true)
-    expect(panelButton('2 · Run detection')?.disabled).toBe(true)
+    expect(panelButton('Run processing')?.disabled).toBe(true)
+    expect(panelButton('Run detection')?.disabled).toBe(true)
     expect(saved()).toEqual([legacy])
   })
 
   it('a changed value enables Run processing, then the normal two steps; the run is saved as "(edited)"', async () => {
     await showStored()
     await setFrequency('250')
-    expect(panelButton('1 · Run processing')?.disabled).toBe(false)
-    await act(async () => panelButton('1 · Run processing')!.click())
+    expect(panelButton('Run processing')?.disabled).toBe(false)
+    await act(async () => panelButton('Run processing')!.click())
     expect(runs).toHaveLength(1)
     expect(runs[0].req).toMatchObject({ sampleId: 's', mode: 'full', metadata: { frequency_mhz: 250 } })
     await finishRun(0, { ...runResult('sim.png'), mode: 'full' })
     expect(tab('Preprocessing')?.getAttribute('aria-selected')).toBe('true')
-    expect(panelButton('2 · Run detection')?.disabled).toBe(false)
-    await act(async () => panelButton('2 · Run detection')!.click())
+    expect(panelButton('Run detection')?.disabled).toBe(false)
+    await act(async () => panelButton('Run detection')!.click())
     expect(tab('Detections')?.getAttribute('aria-selected')).toBe('true')
     expect(saved().map((a) => a.name)).toContain('Stored pipe (gprMax) (edited)')
   })
@@ -887,8 +927,8 @@ describe('stored sample results (API 2.1)', () => {
     expect(stepOne()).not.toBeNull()
     expect(document.getElementById('viewer')).toBeNull()
     expect(document.querySelector('[role="alert"]')).toBeNull()
-    expect(panelButton('1 · Run processing')?.disabled).toBe(false)
-    await act(async () => panelButton('1 · Run processing')!.click())
+    expect(panelButton('Run processing')?.disabled).toBe(false)
+    await act(async () => panelButton('Run processing')!.click())
     expect(runs[0].req).toMatchObject({ sampleId: 'n', mode: 'full' })
   })
 
@@ -1071,7 +1111,7 @@ describe('processing steps (API 2.0)', () => {
 
   it('sends no steps field when every step is ticked and gain is AGC', async () => {
     await chooseSample('400 MHz')
-    await act(async () => panelButton('1 · Run processing')!.click())
+    await act(async () => panelButton('Run processing')!.click())
     expect(runs[0].req.sampleId).toBe('g')
     expect(runs[0].req.steps).toBeUndefined()
     expect(runs[0].req.gain_method).toBeUndefined()
@@ -1082,7 +1122,7 @@ describe('processing steps (API 2.0)', () => {
     await chooseSample('400 MHz')
     await act(async () => stepBox('Dewow')!.click())
     await act(async () => stepBox('Background removal')!.click())
-    await act(async () => panelButton('1 · Run processing')!.click())
+    await act(async () => panelButton('Run processing')!.click())
     expect(runs[0].req.steps).toEqual(['time_zero', 'bandpass', 'gain'])
     expect(runs[0].req.gain_method).toBeUndefined()
   })
@@ -1093,7 +1133,7 @@ describe('processing steps (API 2.0)', () => {
     const panel = document.querySelector('aside.inputpanel')
     expect(panel?.textContent).not.toContain('trained on AGC-style images')
     await setSec('SEC attenuation (dB/m)', '4')
-    await act(async () => panelButton('1 · Run processing')!.click())
+    await act(async () => panelButton('Run processing')!.click())
     expect(runs[0].req.steps).toBeUndefined()
     expect(runs[0].req).toMatchObject({ gain_method: 'sec', sec_attenuation_db_m: 4, sec_max_gain_db: 60, sec_power: 1 })
 
@@ -1103,7 +1143,7 @@ describe('processing steps (API 2.0)', () => {
     expect(panelButton('AGC')!.disabled).toBe(true)
     expect(document.querySelector<HTMLInputElement>('aside input[aria-label="SEC attenuation (dB/m)"]')!.disabled).toBe(true)
     expect(document.querySelector<HTMLInputElement>('aside input[aria-label="SEC attenuation (dB/m)"]')!.value).toBe('4')
-    await act(async () => panelButton('1 · Run processing')!.click())
+    await act(async () => panelButton('Run processing')!.click())
     expect(runs[1].req.steps).toEqual(['time_zero', 'dewow', 'background', 'bandpass'])
     expect(runs[1].req.gain_method).toBeUndefined()
     expect(runs[1].req.sec_attenuation_db_m).toBeUndefined()
@@ -1120,7 +1160,7 @@ describe('processing steps (API 2.0)', () => {
 
   it('after Run processing (Preprocessing tab) the steps are only in the right panel', async () => {
     await chooseSample('400 MHz')
-    await act(async () => panelButton('1 · Run processing')!.click())
+    await act(async () => panelButton('Run processing')!.click())
     await finishRun(0, runResult20('sim.out'))
     expect(document.querySelector('#stage-tab-preprocessing')?.getAttribute('aria-selected')).toBe('true')
     const dewow = [...document.querySelectorAll<HTMLInputElement>('input[aria-label="Dewow"]')]
@@ -1128,6 +1168,71 @@ describe('processing steps (API 2.0)', () => {
     expect(dewow[0].closest('aside')).not.toBeNull()
     await act(async () => dewow[0].click())
     expect(dewow[0].checked).toBe(false)
+  })
+
+  it('resets one changed setting at a time, and the icon goes once it matches the run', async () => {
+    const icon = (name: string) => document.querySelector<HTMLButtonElement>(`button[aria-label="Reset ${name} to the run's value"]`)
+    await chooseSample('400 MHz')
+    expect(icon('Frequency (MHz)')).toBeNull()
+    await act(async () => panelButton('Run processing')!.click())
+    await finishRun(0, runResult20('sim.out'))
+
+    await setFrequency('500')
+    expect(icon('Frequency (MHz)')).not.toBeNull()
+    expect(icon('Time window (ns)')).toBeNull()
+    await act(async () => stepBox('Dewow')!.click())
+    expect(icon('Dewow')).not.toBeNull()
+    await act(async () => icon('Frequency (MHz)')!.click())
+    expect(input('frequency_mhz').value).toBe('400')
+    expect(icon('Frequency (MHz)')).toBeNull()
+    expect(stepBox('Dewow')!.checked).toBe(false)
+
+    await act(async () => icon('Dewow')!.click())
+    expect(stepBox('Dewow')!.checked).toBe(true)
+    expect(icon('Dewow')).toBeNull()
+
+    await act(async () => panelButton('SEC')!.click())
+    await setSec('SEC attenuation (dB/m)', '4')
+    expect(icon('Attenuation (dB/m)')?.title).toBe('Back to the value used in this run (2)')
+    expect(icon('Max gain (dB)')).toBeNull()
+    expect(icon('Gain method')).not.toBeNull()
+    await act(async () => icon('Attenuation (dB/m)')!.click())
+    expect(document.querySelector<HTMLInputElement>('aside input[aria-label="SEC attenuation (dB/m)"]')!.value).toBe('2')
+    expect(icon('Attenuation (dB/m)')).toBeNull()
+    expect(document.querySelector('aside [aria-label="Gain method"] button[aria-pressed="true"]')?.textContent).toBe('SEC')
+    await act(async () => icon('Gain method')!.click())
+    expect(document.querySelector('aside [aria-label="Gain method"] button[aria-pressed="true"]')?.textContent).toBe('AGC')
+    expect(icon('Gain method')).toBeNull()
+
+    const detector = [...document.querySelectorAll<HTMLButtonElement>('aside [aria-label="Processing mode"] button')].find((b) => b.textContent === 'Detector only')!
+    await act(async () => detector.click())
+    expect(icon('Processing mode')?.title).toBe('Back to the value used in this run (Full pipeline)')
+    await act(async () => icon('Processing mode')!.click())
+    expect(document.querySelector('aside [aria-label="Processing mode"] button[aria-pressed="true"]')?.textContent).toBe('Full pipeline')
+    expect(icon('Processing mode')).toBeNull()
+
+    const migrateBox = [...document.querySelectorAll<HTMLInputElement>('aside input[type="checkbox"]')].find((el) => el.parentElement?.textContent?.includes('Migrate after detection'))!
+    expect(migrateBox.checked).toBe(false)
+    await act(async () => migrateBox.click())
+    expect(icon('Migrate after detection')?.title).toBe("Back to the value used in this run (off)")
+    await act(async () => icon('Migrate after detection')!.click())
+    expect(migrateBox.checked).toBe(false)
+    expect(icon('Migrate after detection')).toBeNull()
+
+    const eps = input('eps_r')
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(eps, '9')
+      eps.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    expect(icon('Ground velocity from')).not.toBeNull()
+    expect(icon('Frequency (MHz)')).toBeNull()
+    const velocity = [...document.querySelectorAll<HTMLButtonElement>('[aria-label="Ground velocity from"] button')].find((b) => b.textContent === 'Velocity (m/ns)')!
+    await act(async () => velocity.click())
+    await act(async () => icon('Ground velocity from')!.click())
+    expect(document.querySelector('[aria-label="Ground velocity from"] button[aria-pressed="true"]')?.textContent).toBe('Permittivity εr')
+    expect(input('eps_r').value).toBe('8.99')
+    expect(icon('Ground velocity from')).toBeNull()
+    expect(document.querySelector('button[aria-label^="Reset "]')).toBeNull()
   })
 })
 
@@ -1178,7 +1283,7 @@ describe('gain default per input and API version', () => {
     it('a raw record starts with SEC, which is not sent with the default numbers', async () => {
       await chooseSample('400 MHz')
       expect(pressed()).toBe('SEC')
-      await act(async () => panelButton('1 · Run processing')!.click())
+      await act(async () => panelButton('Run processing')!.click())
       expect(runs[0].req.sampleId).toBe('g')
       expect(runs[0].req.gain_method).toBeUndefined()
       expect(runs[0].req.steps).toBeUndefined()
@@ -1189,7 +1294,7 @@ describe('gain default per input and API version', () => {
       await chooseSample('400 MHz')
       await act(async () => panelButton('AGC')!.click())
       expect(pressed()).toBe('AGC')
-      await act(async () => panelButton('1 · Run processing')!.click())
+      await act(async () => panelButton('Run processing')!.click())
       expect(runs[0].req.gain_method).toBe('agc')
       expect(runs[0].req.sec_attenuation_db_m).toBeUndefined()
     })
@@ -1201,7 +1306,7 @@ describe('gain default per input and API version', () => {
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(el, '40')
         el.dispatchEvent(new Event('input', { bubbles: true }))
       })
-      await act(async () => panelButton('1 · Run processing')!.click())
+      await act(async () => panelButton('Run processing')!.click())
       expect(runs[0].req).toMatchObject({ gain_method: 'sec', sec_attenuation_db_m: 2, sec_max_gain_db: 40, sec_power: 1 })
     })
 
@@ -1210,13 +1315,13 @@ describe('gain default per input and API version', () => {
       expect(pressed()).toBe('AGC')
       await act(async () => fullButton().click())
       expect(pressed()).toBe('AGC')
-      await act(async () => panelButton('1 · Run processing')!.click())
+      await act(async () => panelButton('Run processing')!.click())
       expect(runs[0].req.mode).toBe('full')
       expect(runs[0].req.gain_method).toBeUndefined()
       await finishRun(0, runResult20('utility.png'))
 
       await act(async () => panelButton('SEC')!.click())
-      await act(async () => panelButton('1 · Run processing')!.click())
+      await act(async () => panelButton('Run processing')!.click())
       expect(runs[1].req).toMatchObject({ gain_method: 'sec', sec_attenuation_db_m: 2, sec_max_gain_db: 60, sec_power: 1 })
     })
 
@@ -1238,23 +1343,27 @@ describe('gain default per input and API version', () => {
       expect(sampleResultCalls).toEqual(['s'])
       expect(runs).toHaveLength(0)
       expect(pressed()).toBe('SEC')
-      // The default setup is the stored one: Run waits for a change, and Reset is not offered.
-      expect(panelButton('1 · Run processing')!.disabled).toBe(true)
-      expect(panelButton('Reset')).toBeUndefined()
-      // AGC is a change; back to SEC is the stored setup again.
+      // The default setup is the stored one: Run waits for a change, and no reset icon is offered.
+      expect(panelButton('Run processing')!.disabled).toBe(true)
+      expect(document.querySelector('button[aria-label^="Reset "]')).toBeNull()
+      // AGC is a change; the gain icon puts SEC back, and Run waits again.
       await act(async () => panelButton('AGC')!.click())
-      expect(panelButton('1 · Run processing')!.disabled).toBe(false)
-      await act(async () => panelButton('SEC')!.click())
-      expect(panelButton('1 · Run processing')!.disabled).toBe(true)
+      expect(panelButton('Run processing')!.disabled).toBe(false)
+      const gain = document.querySelector<HTMLButtonElement>('button[aria-label="Reset Gain method to the run\'s value"]')
+      expect(gain?.title).toBe('Back to the value used in this run (SEC)')
+      await act(async () => gain!.click())
+      expect(pressed()).toBe('SEC')
+      expect(panelButton('Run processing')!.disabled).toBe(true)
+      expect(document.querySelector('button[aria-label^="Reset "]')).toBeNull()
     })
 
     it('a saved analysis keeps the gain it ran with; one saved without steps gets the default', async () => {
       await openSaved('AGC run')
       expect(pressed()).toBe('AGC')
-      expect(panelButton('Reset')).toBeUndefined()
+      expect(document.querySelector('button[aria-label^="Reset "]')).toBeNull()
       await openSaved('No steps run')
       expect(pressed()).toBe('SEC')
-      expect(panelButton('Reset')).toBeUndefined()
+      expect(document.querySelector('button[aria-label^="Reset "]')).toBeNull()
     })
   })
 
@@ -1266,12 +1375,12 @@ describe('gain default per input and API version', () => {
     it('a raw record starts with AGC (nothing sent); SEC sends gain_method=sec with its numbers', async () => {
       await chooseSample('400 MHz')
       expect(pressed()).toBe('AGC')
-      await act(async () => panelButton('1 · Run processing')!.click())
+      await act(async () => panelButton('Run processing')!.click())
       expect(runs[0].req.gain_method).toBeUndefined()
       await finishRun(0, runResult20('sim.out'))
 
       await act(async () => panelButton('SEC')!.click())
-      await act(async () => panelButton('1 · Run processing')!.click())
+      await act(async () => panelButton('Run processing')!.click())
       expect(runs[1].req).toMatchObject({ gain_method: 'sec', sec_attenuation_db_m: 2, sec_max_gain_db: 60, sec_power: 1 })
     })
 
@@ -1280,7 +1389,7 @@ describe('gain default per input and API version', () => {
       await settle()
       await settle()
       expect(pressed()).toBe('AGC')
-      expect(panelButton('1 · Run processing')!.disabled).toBe(true)
+      expect(panelButton('Run processing')!.disabled).toBe(true)
     })
   })
 })
@@ -1288,18 +1397,19 @@ describe('gain default per input and API version', () => {
 describe('Run buttons pinned to the bottom of the right panel', () => {
   const panel = () => document.querySelector<HTMLElement>('aside.inputpanel')!
 
-  it('are the last element of the panel in Full pipeline, with Reset once the setup changed', async () => {
+  it('are the last element of the panel, and stay the only buttons in the footer after a change', async () => {
     await chooseSample('400 MHz')
     const last = panel().lastElementChild!
     expect(last.classList.contains('run-footer')).toBe(true)
-    expect([...last.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['1 · Run processing', '2 · Run detection'])
+    expect([...last.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Run processing', 'Run detection'])
     // Run info comes before the buttons now.
     expect(last.previousElementSibling?.textContent).toContain('Run info')
 
-    await act(async () => panelButton('1 · Run processing')!.click())
+    await act(async () => panelButton('Run processing')!.click())
     await finishRun(0, runResult('sim.out'))
     await setFrequency('500')
-    expect([...panel().lastElementChild!.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['1 · Run processing', '2 · Run detection', 'Reset'])
+    expect([...panel().lastElementChild!.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Run processing', 'Run detection'])
+    expect(document.querySelector('button[aria-label="Reset Frequency (MHz) to the run\'s value"]')).not.toBeNull()
   })
 
   it('are the last element of the panel in Detector only', async () => {
@@ -1451,13 +1561,13 @@ describe('run notes at the end of the results', () => {
     for (let i = 0; i < 4; i++) await settle()
 
     await chooseSample('400 MHz')
-    await act(async () => panelButton('1 · Run processing')!.click())
+    await act(async () => panelButton('Run processing')!.click())
     await finishRun(0, { ...runResult20('sim.out'), warnings: NOTES })
     expect(document.querySelector('main table')).toBeNull()
     const central = document.querySelector('.central-view')
     expect(central?.nextElementSibling).toBe(notes())
 
-    await act(async () => panelButton('2 · Run detection')!.click())
+    await act(async () => panelButton('Run detection')!.click())
     await act(async () => tab('Pipe location')!.click())
     const pipes = document.querySelector('section[aria-label="Pipe location"]')
     expect(pipes).not.toBeNull()

@@ -120,7 +120,7 @@ export default function App() {
   const [meta, setMeta] = useState<MetaStrings>(EMPTY_META)
   const [metaOpen, setMetaOpen] = useState(true)
   /** Mode and metadata of the result on screen: the form is prefilled from it, and edits are compared to it. */
-  const [shownSetup, setShownSetup] = useState<{ mode: Mode; meta: ShownMeta; steps: StepChoice; gainFrom: GainFrom; migrate: boolean } | null>(null)
+  const [shownSetup, setShownSetup] = useState<{ mode: Mode; meta: ShownMeta; steps: StepChoice; gainFrom: GainFrom; migrate: boolean; pair: PairField } | null>(null)
   const [stepChoice, setStepChoice] = useState<StepChoice>(() => copyStepChoice())
   /**
    * Where the gain method comes from. default: the API's default for the input and version
@@ -231,7 +231,7 @@ export default function App() {
     const steps = copyStepChoice(stepsChoice)
     const gain: GainFrom = stepsChoice ? from : 'default'
     const asked = migrationChoice(r)
-    setShownSetup({ mode: m, meta: sm, steps, gainFrom: gain, migrate: asked })
+    setShownSetup({ mode: m, meta: sm, steps, gainFrom: gain, migrate: asked, pair })
     setMeta(sm.strings)
     setStepChoice(steps)
     setGainFrom(gain)
@@ -255,7 +255,7 @@ export default function App() {
     const typed = userMeta(meta, shownSetup?.meta ?? null)
     const strings = { ...sm.strings }
     for (const f of METADATA_FIELDS) if (typed[f].trim() !== '') strings[f] = typed[f]
-    setShownSetup({ mode: s.default_mode, meta: sm, steps: copyStepChoice(), gainFrom: 'default', migrate: true })
+    setShownSetup({ mode: s.default_mode, meta: sm, steps: copyStepChoice(), gainFrom: 'default', migrate: true, pair })
     setMeta(strings)
     setMetaOpen(true)
   }
@@ -764,8 +764,14 @@ export default function App() {
       mode: fullMode ? 'full' : 'detector',
       supportsSteps: backend.supportsCircles,
       processing: result?.processing ?? null,
+      baseline: result && shownSteps ? shownSteps : null,
+      resetGain: () => {
+        if (!shownSetup) return
+        setGainFrom(shownSetup.gainFrom)
+        setStepChoice((current) => ({ ...current, gain: shownSetup.steps.gain }))
+      },
     }),
-    [choice, source, result, fullMode, backend.supportsCircles],
+    [choice, source, result, fullMode, backend.supportsCircles, shownSteps, shownSetup],
   )
   const processedReady = !!result && result.mode === 'full' && !detected && !setupChanged && !busy
   // Re-running the same input is allowed at any time (same or changed setup), except over a stored
@@ -1024,22 +1030,13 @@ export default function App() {
     steps,
     modelRevision: backend.health?.model.revision ?? null,
     shownMeta: shownSetup?.meta ?? null,
+    shownRun:
+      result && shownSetup
+        ? { mode: shownSetup.mode, migrate: shownSetup.migrate, meta: shownSetup.meta.strings, pair: shownSetup.pair }
+        : null,
     migrate,
     onMigrate: setMigrate,
     migrateApi: backend.supportsCircles,
-    rerun:
-      result && !busy && shownSetup
-        ? {
-            changed: setupChanged,
-            onReset: () => {
-              setMeta(shownSetup.meta.strings)
-              setMode(shownSetup.mode)
-              setStepChoice(copyStepChoice(shownSetup.steps))
-              setGainFrom(shownSetup.gainFrom)
-              setMigrate(shownSetup.migrate)
-            },
-          }
-        : null,
   }
   const batchSetup = draft
     ? {
