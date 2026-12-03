@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { ApiError, getHealth, getSamples } from '../lib/api'
+import { ApiError, getHealth, getSamples, supportsCircles } from '../lib/api'
 import type { Health, Sample } from '../lib/types'
 
 /** Free hosting sleeps when idle; waking can take about a minute. */
@@ -20,7 +20,10 @@ const sleep = (ms: number, signal: AbortSignal) =>
     }, { once: true })
   })
 
-/** GET /health until it answers or 75 s pass; retryable. */
+/**
+ * GET /health until it answers or 75 s pass; retryable. supportsCircles: the backend is
+ * API 2.0 or later (circle fits); false while waking and for 1.1.
+ */
 export function useBackend() {
   const [status, setStatus] = useState<BackendStatus>('waking')
   const [slow, setSlow] = useState(false)
@@ -63,7 +66,7 @@ export function useBackend() {
     setAttempt((n) => n + 1)
   }, [])
 
-  return { status, slow, health, retry }
+  return { status, slow, health, retry, supportsCircles: supportsCircles(health?.api_version) }
 }
 
 export type SamplesState =

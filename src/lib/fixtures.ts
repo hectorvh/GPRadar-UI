@@ -1,5 +1,5 @@
-/** Test fixtures shaped like GPRadar-API 1.1 responses. */
-import type { Detection, RunResponse } from './types'
+/** Test fixtures shaped like GPRadar-API responses: 1.1 (runResult) and 2.0 (runResult20). */
+import type { Circle, Detection, RunResponse } from './types'
 
 export function det(id: number, confidence: number, extra: Partial<Detection> = {}): Detection {
   return {
@@ -27,5 +27,68 @@ export function runResult(filename = 'scan.png', detections: Detection[] = [det(
     detections,
     warnings: [],
     timings_ms: { read: 1, preprocess: 1, inference: 1, total: 3 },
+  }
+}
+
+/** A fitted circle (API 2.0) with status "ok". */
+export function circle(extra: Partial<Circle> = {}): Circle {
+  return {
+    x_m: 1.25,
+    top_depth_m: 0.42,
+    centre_depth_m: 0.5,
+    radius_m: 0.08,
+    x_std_m: 0.01,
+    centre_depth_std_m: 0.02,
+    radius_std_m: 0.015,
+    rms_ns: 0.4,
+    n_picks: 18,
+    velocity_m_ns: 0.1,
+    fitted_velocity_m_ns: 0.104,
+    status: 'ok',
+    reason: null,
+    ...extra,
+  }
+}
+
+/**
+ * A 2.0 RunResponse: two detections, one with a good circle fit ("ok") and one whose
+ * radius could not be resolved ("radius_unresolved"); six metadata fields, one of them
+ * from the bundled sample; the fit timing.
+ */
+export function runResult20(filename = 'scan.out'): RunResponse {
+  return {
+    ...runResult(filename, [
+      det(1, 0.91, { circle: circle() }),
+      det(2, 0.47, {
+        circle: circle({
+          radius_m: null,
+          radius_std_m: null,
+          centre_depth_m: null,
+          centre_depth_std_m: null,
+          fitted_velocity_m_ns: null,
+          n_picks: 9,
+          status: 'radius_unresolved',
+          reason: 'apex too flat for the radius',
+        }),
+      }),
+    ]),
+    run_id: `run20-${filename}`,
+    api_version: '2.0.0',
+    mode: 'full',
+    input: { kind: 'gprmax', filename, width_px: 600, height_px: 300, n_traces: 600, n_samples: 300 },
+    metadata: {
+      frequency_mhz: { value: 400, source: 'sample' },
+      time_window_ns: { value: 40, source: 'file' },
+      trace_spacing_m: { value: 0.005, source: 'file' },
+      velocity_m_ns: { value: 0.1, source: 'default' },
+      eps_r: { value: 8.99, source: 'default' },
+      tx_rx_offset_m: { value: 0, source: 'default' },
+    },
+    axes: {
+      x: { unit: 'm', min: 0, max: 3 },
+      y: { unit: 'ns', min: 0, max: 40 },
+      depth: { unit: 'm', min: 0, max: 2, velocity_m_ns: 0.1 },
+    },
+    timings_ms: { read: 1, preprocess: 2, inference: 3, fit: 4, total: 10 },
   }
 }

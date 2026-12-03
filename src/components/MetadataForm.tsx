@@ -2,10 +2,11 @@ import { META, metaSource, type MetaStrings, type ShownMeta } from '../lib/metad
 import { META_FIELDS, type MetaField, type MetaSource } from '../lib/types'
 
 /** Badge text per source. */
-const SOURCE_LABEL: Record<MetaSource, string> = { file: 'file', user: 'you', default: 'default' }
+const SOURCE_LABEL: Record<MetaSource, string> = { file: 'file', user: 'you', sample: 'sample', default: 'default' }
 const SOURCE_TITLE: Record<MetaSource, string> = {
   file: 'Read from the file header in this run',
   user: 'Your value',
+  sample: "From the bundled sample's information in this run (may be assumed)",
   default: 'Default value used in this run',
 }
 

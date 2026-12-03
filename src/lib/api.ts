@@ -67,6 +67,21 @@ async function getJson<T>(path: string, timeoutMs: number, signal?: AbortSignal)
   }
 }
 
+/** First API version that fits circles to detections (Detection.circle). */
+const CIRCLES_FROM = [2, 0] as const
+
+/**
+ * True when the backend's api_version (from /health, e.g. "1.1.1" or "2.0.0") is 2.0 or
+ * later. Anything unreadable counts as an older backend.
+ */
+export function supportsCircles(apiVersion: string | null | undefined): boolean {
+  const m = /^(\d+)\.(\d+)/.exec(apiVersion?.trim() ?? '')
+  if (!m) return false
+  const major = Number(m[1])
+  const minor = Number(m[2])
+  return major > CIRCLES_FROM[0] || (major === CIRCLES_FROM[0] && minor >= CIRCLES_FROM[1])
+}
+
 export function getHealth(signal?: AbortSignal, timeoutMs = 20_000) {
   return getJson<Health>('/health', timeoutMs, signal)
 }
