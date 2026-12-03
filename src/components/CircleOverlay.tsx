@@ -29,71 +29,98 @@ export function CircleOverlay(p: OverlayProps) {
   const across = p.axes.x.max - p.axes.x.min
   const down = depth.max - depth.min
   if (!(across > 0) || !(down > 0)) return null
-  const gap = down * 0.03
+  const xMin = p.axes.x.min
+  const marks = p.detections.flatMap((d) => {
+    const mark = d.circle ? circleMark(d.circle, depth.min, depth.max) : null
+    return mark ? [{ d, mark }] : []
+  })
 
   return (
-    <svg
-      viewBox={`${p.axes.x.min} ${depth.min} ${across} ${down}`}
-      preserveAspectRatio="none"
-      role="group"
-      aria-label="Pipe circles"
-      style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', overflow: 'visible' }}
-    >
-      {p.detections.map((d) => {
-        const mark = d.circle ? circleMark(d.circle, gap, depth.min, depth.max) : null
-        if (!mark) return null
+    <div className="pipe-overlay" style={{ position: 'absolute', inset: 0 }}>
+      <svg
+        viewBox={`${xMin} ${depth.min} ${across} ${down}`}
+        preserveAspectRatio="none"
+        role="group"
+        aria-label="Pipe circles"
+        style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', overflow: 'visible' }}
+      >
+        {marks.map(({ d, mark }) => {
+          const selected = d.id === p.selectedId
+          return (
+            <g
+              key={d.id}
+              id={`pipe-circle-${d.id}`}
+              className="pipe-mark"
+              data-status={d.circle?.status}
+              data-muted={mark.muted ? 'true' : undefined}
+              data-selected={selected ? 'true' : undefined}
+              role="button"
+              tabIndex={0}
+              aria-label={`Detection ${d.id}`}
+              aria-pressed={selected}
+              style={{ cursor: 'pointer', color: selected ? 'var(--box-selected)' : mark.muted ? 'var(--muted)' : 'var(--box)', opacity: mark.muted ? 0.55 : 1, outline: 'none' }}
+              onClick={() => p.onSelect(d.id)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault()
+                  p.onSelect(d.id)
+                }
+              }}
+            >
+              {mark.hit != null && <circle data-hit="true" cx={mark.x} cy={mark.hit} r={mark.hitR} fill="rgba(0,0,0,0)" stroke="none" />}
+              {mark.ring && (
+                <circle
+                  data-ring="true"
+                  cx={mark.x}
+                  cy={mark.centre}
+                  r={mark.radius}
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth={selected ? 3 : 2}
+                  strokeDasharray={mark.dash}
+                  strokeLinecap={mark.dash ? 'round' : 'butt'}
+                  vectorEffect="non-scaling-stroke"
+                />
+              )}
+              {mark.cross != null && (
+                <>
+                  <line data-cross="h" x1={mark.x - mark.cross} x2={mark.x + mark.cross} y1={mark.centre} y2={mark.centre} stroke="currentColor" strokeWidth={2} vectorEffect="non-scaling-stroke" />
+                  <line data-cross="v" x1={mark.x} x2={mark.x} y1={mark.centre - mark.cross} y2={mark.centre + mark.cross} stroke="currentColor" strokeWidth={2} vectorEffect="non-scaling-stroke" />
+                </>
+              )}
+              {mark.tick != null && (
+                <line data-tick="true" x1={mark.x - mark.tick} x2={mark.x + mark.tick} y1={mark.top} y2={mark.top} stroke="currentColor" strokeWidth={3} strokeLinecap="butt" vectorEffect="non-scaling-stroke" />
+              )}
+            </g>
+          )
+        })}
+      </svg>
+      {marks.map(({ d, mark }) => {
         const selected = d.id === p.selectedId
+        // The chip hangs just above the circle. Near the top of the frame it hangs below, so it stays on the image.
+        const anchor = mark.ring ? mark.centre - mark.radius : mark.top
+        const below = anchor - depth.min < down * 0.12
+        const y = below ? (mark.ring ? mark.centre + mark.radius : mark.top) : anchor
         return (
-          <g
+          <button
             key={d.id}
-            id={`pipe-circle-${d.id}`}
-            data-status={d.circle?.status}
-            data-muted={mark.muted ? 'true' : undefined}
-            data-selected={selected ? 'true' : undefined}
-            role="button"
-            tabIndex={0}
-            aria-label={`Detection ${d.id}`}
-            aria-pressed={selected}
-            style={{ cursor: 'pointer', color: selected ? 'var(--box-selected)' : mark.muted ? 'var(--muted)' : 'var(--box)', opacity: mark.muted ? 0.55 : 1 }}
-            onClick={() => p.onSelect(d.id)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault()
-                p.onSelect(d.id)
-              }
+            type="button"
+            className={'pipe-tag' + (selected ? ' sel' : '')}
+            tabIndex={-1}
+            aria-hidden="true"
+            style={{
+              left: `${((mark.x - xMin) / across) * 100}%`,
+              top: `${((y - depth.min) / down) * 100}%`,
+              transform: below ? 'translate(-50%, 6px)' : 'translate(-50%, calc(-100% - 6px))',
+              opacity: mark.muted ? 0.55 : 1,
             }}
+            onClick={() => p.onSelect(d.id)}
           >
-            {mark.hit != null && <circle data-hit="true" cx={mark.x} cy={mark.hit} r={mark.hitR} fill="transparent" stroke="none" />}
-            {mark.ring && (
-              <circle
-                data-ring="true"
-                cx={mark.x}
-                cy={mark.centre}
-                r={mark.radius}
-                fill="none"
-                stroke="currentColor"
-                strokeWidth={selected ? 3 : 2}
-                strokeDasharray={mark.dash}
-                strokeLinecap={mark.dash ? 'round' : 'butt'}
-                vectorEffect="non-scaling-stroke"
-              />
-            )}
-            {mark.cross != null && (
-              <>
-                <line data-cross="h" x1={mark.x - mark.cross} x2={mark.x + mark.cross} y1={mark.centre} y2={mark.centre} stroke="currentColor" strokeWidth={2} vectorEffect="non-scaling-stroke" />
-                <line data-cross="v" x1={mark.x} x2={mark.x} y1={mark.centre - mark.cross} y2={mark.centre + mark.cross} stroke="currentColor" strokeWidth={2} vectorEffect="non-scaling-stroke" />
-              </>
-            )}
-            {mark.tick != null && (
-              <line data-tick="true" x1={mark.x - mark.tick} x2={mark.x + mark.tick} y1={mark.top} y2={mark.top} stroke="currentColor" strokeWidth={3} strokeLinecap="butt" vectorEffect="non-scaling-stroke" />
-            )}
-            <text x={mark.x} y={mark.labelY} textAnchor="middle" style={{ fontSize: '12px', fontWeight: 600, fill: 'currentColor', stroke: 'rgba(0,0,0,0.75)', strokeWidth: '3px', paintOrder: 'stroke' }}>
-              #{d.id}
-            </text>
-          </g>
+            #{d.id}
+          </button>
         )
       })}
-    </svg>
+    </div>
   )
 }
 
@@ -110,11 +137,10 @@ interface Mark {
   /** Centre of the transparent click target, in metres of depth. */
   hit: number | null
   hitR: number
-  labelY: number
 }
 
 /** What to draw for one circle. Null for too_few_picks and for a fit with nothing to place. */
-function circleMark(c: Circle, gap: number, depthMin: number, depthMax: number): Mark | null {
+function circleMark(c: Circle, depthMin: number, depthMax: number): Mark | null {
   if (c.status === 'too_few_picks' || c.x_m == null) return null
   const radius = c.radius_m != null && c.radius_m > 0 ? c.radius_m : null
   const centre = c.centre_depth_m
@@ -124,9 +150,6 @@ function circleMark(c: Circle, gap: number, depthMin: number, depthMax: number):
   const acrossHint = Math.max(depthMax - depthMin, 0.1)
   const arm = ring ? Math.min(radius * 0.45, acrossHint * 0.04) : 0
   const top = c.top_depth_m ?? centre ?? depthMin
-  const labelAt = ring ? centre - radius : top
-  let labelY = labelAt - gap
-  if (labelY < depthMin) labelY = (ring ? centre + radius : top) + gap
   return {
     x: c.x_m,
     muted: c.status === 'poor_fit',
@@ -139,7 +162,6 @@ function circleMark(c: Circle, gap: number, depthMin: number, depthMax: number):
     top,
     hit: ring ? centre : top,
     hitR: ring ? Math.max(radius, acrossHint * 0.03) : acrossHint * 0.04,
-    labelY,
   }
 }
 

@@ -107,6 +107,17 @@ a.btn:hover { color: var(--text); }
   background: var(--box); color: var(--box-label-ink);
 }
 .box.sel .tag { background: var(--box-selected); }
+/* Pipe names sit above the circle, same chip as a detection tag.
+   A focus ring on the SVG circle is drawn in metres and covers the page, so the mark turns the ring off. */
+.pipe-mark, .pipe-mark:focus, .pipe-mark:focus-visible { outline: none; }
+.pipe-mark:focus-visible [data-ring] { stroke-width: 4px; }
+.pipe-tag {
+  position: absolute; z-index: 1; margin: 0; border: 0; cursor: pointer; white-space: nowrap;
+  font: 500 11px/18px "JetBrains Mono", ui-monospace, monospace; padding: 0 6px; border-radius: 3px;
+  background: var(--box); color: var(--box-label-ink);
+}
+.pipe-tag.sel { background: var(--box-selected); }
+.pipe-tag:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
 /* label inside the box when the box touches the top edge */
 .box.top .tag { top: 0; left: 0; }
 

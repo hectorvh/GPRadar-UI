@@ -44,7 +44,9 @@ describe('CircleOverlay', () => {
     expect(ok.getAttribute('data-selected')).toBe('true')
     expect(ok.querySelector('[data-ring]')?.hasAttribute('stroke-dasharray')).toBe(false)
     expect(ok.querySelectorAll('[data-cross]')).toHaveLength(2)
-    expect(ok.querySelector('text')?.textContent).toBe('#1')
+    expect(ok.classList.contains('pipe-mark')).toBe(true)
+    expect(ok.querySelector('text')).toBeNull()
+    expect(overlay().doc.querySelector('.pipe-tag')?.textContent).toBe('#1')
     expect(ok.querySelector('[data-tick]')).toBeNull()
 
     const unresolved = mark('radius_unresolved')!
@@ -61,7 +63,7 @@ describe('CircleOverlay', () => {
     expect(overlay().doc.querySelector('[data-status="too_few_picks"]')).toBeNull()
 
     // No centre and no radius: only the reliable top is drawn, still solid.
-    const topOnly = [...overlay().doc.querySelectorAll('[data-status="radius_unresolved"]')].find((g) => g.querySelector('text')?.textContent === '#5')!
+    const topOnly = overlay().doc.querySelector('#pipe-circle-5')!
     expect(topOnly.querySelector('[data-ring]')).toBeNull()
     expect(topOnly.querySelector('[data-tick]')?.getAttribute('y1')).toBe('1.1')
   })
