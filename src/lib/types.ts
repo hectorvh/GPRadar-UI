@@ -168,7 +168,8 @@ export interface Processing {
 
 /**
  * The steps the next run should use. SEC numbers are the text in the fields, so a
- * half-typed value is kept. Absent on an old analysis: every step, AGC, the API defaults.
+ * half-typed value is kept. Absent on an old analysis: every step, the API's default
+ * gain for the input (api.defaultGain) and the API's SEC numbers.
  */
 export interface StepChoice {
   enabled: StepName[]
@@ -178,7 +179,10 @@ export interface StepChoice {
   sec_power: string
 }
 
-/** Every step ticked, AGC, and the API's SEC defaults (2 dB/m, 60 dB, power 1). */
+/**
+ * Every step ticked, AGC, and the API's SEC defaults (2 dB/m, 60 dB, power 1). The gain
+ * shown and sent is the API's default for the input (api.defaultGain) until the user picks one.
+ */
 export const DEFAULT_STEP_CHOICE: StepChoice = {
   enabled: [...STEP_NAMES],
   gain: 'agc',

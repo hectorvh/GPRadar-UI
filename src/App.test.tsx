@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { RunRequest } from './lib/api'
 import { runResult, runResult20 } from './lib/fixtures'
 import type { Analysis } from './lib/library'
-import type { RunResponse, Sample } from './lib/types'
+import { DEFAULT_STEP_CHOICE, type RunResponse, type Sample } from './lib/types'
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean
@@ -156,9 +156,17 @@ afterEach(() => {
 /** A button of the setup panel by its text. */
 const panelButton = (text: string) => [...document.querySelectorAll<HTMLButtonElement>('aside button')].find((b) => b.textContent === text)
 
-/** Picks a sample in the side menu; nothing runs until a Run button is pressed. */
+/** A bottom nav item (phones) by its label. */
+const bottomItem = (label: string) =>
+  [...document.querySelectorAll<HTMLButtonElement>('nav[aria-label="Main"] button')].find((b) => b.textContent === label)
+
+/**
+ * Picks a sample in the side menu (phones: on the Samples page of the bottom nav); nothing runs
+ * until a Run button is pressed.
+ */
 async function chooseSample(name = 'Utility') {
-  const button = [...document.querySelectorAll<HTMLButtonElement>('nav .proj.sample')].find((b) => b.textContent?.includes(name))
+  if (bottomItem('Samples')) await act(async () => bottomItem('Samples')!.click())
+  const button = [...document.querySelectorAll<HTMLButtonElement>('nav .proj.sample, .nav-page .proj.sample')].find((b) => b.textContent?.includes(name))
   expect(button).toBeDefined()
   await act(async () => button!.click())
 }
@@ -371,6 +379,10 @@ describe('phones: setup sheet from the action bar while a result is shown', () =
     expect(badge('time_window_ns')).toBe('file')
     // the patch's Run buttons (re-run the same input at any time), as in the desktop panel
     expect([...sheet().querySelectorAll('button')].find((b) => b.textContent === 'Run detection')?.disabled).toBe(false)
+    // pinned to the bottom of the sheet, as in the desktop panel
+    const footer = sheet().querySelector('.sheet-body')!.lastElementChild!
+    expect(footer.classList.contains('run-footer')).toBe(true)
+    expect([...footer.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Run detection'])
   })
 
   it('Escape closes the sheet and gives focus back to the Setup button', async () => {
@@ -424,6 +436,161 @@ describe('phones: setup sheet from the action bar while a result is shown', () =
     expect(sheet().open).toBe(true)
     expect(modal).toContain(sheet())
     expect((sheet().querySelector('#m-frequency_mhz') as HTMLInputElement).value).toBe('400')
+  })
+})
+
+/** jsdom has no matchMedia: answer the breakpoint queries as a screen `width` px wide. */
+function stubWidth(width: number) {
+  window.matchMedia = ((query: string) => {
+    const max = /max-width:\s*(\d+)px/.exec(query)
+    const min = /min-width:\s*(\d+)px/.exec(query)
+    const matches = (!max || width <= Number(max[1])) && (!min || width >= Number(min[1]))
+    return { media: query, matches, addEventListener: () => {}, removeEventListener: () => {} } as unknown as MediaQueryList
+  }) as typeof window.matchMedia
+}
+
+async function remountApp() {
+  act(() => root.unmount())
+  root = createRoot(host)
+  await act(async () => root.render(<App />))
+  for (let i = 0; i < 4; i++) await settle()
+}
+
+describe('phones: bottom navigation', () => {
+  const items = () => [...document.querySelectorAll<HTMLButtonElement>('nav[aria-label="Main"] button')]
+  const current = () => items().find((b) => b.getAttribute('aria-current') === 'page')?.textContent ?? null
+  const tapItem = (label: string) => act(async () => bottomItem(label)!.click())
+  const pageHeading = () => document.querySelector('.nav-page h2')?.textContent ?? null
+
+  beforeEach(async () => {
+    stubWidth(390)
+    Element.prototype.scrollIntoView = () => {}
+    HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
+      this.setAttribute('open', '')
+    }
+    HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
+      if (!this.hasAttribute('open')) return
+      this.removeAttribute('open')
+      this.dispatchEvent(new Event('close'))
+    }
+    await remountApp()
+  })
+  afterEach(() => {
+    // @ts-expect-error: back to jsdom without matchMedia for the other tests
+    window.matchMedia = undefined
+  })
+
+  it('has Home, Samples, Projects and Analyses in that order, Home current; no menu button, drawer or side menu', () => {
+    expect(items().map((b) => b.textContent)).toEqual(['Home', 'Samples', 'Projects', 'Analyses'])
+    expect(current()).toBe('Home')
+    expect(items().filter((b) => b.hasAttribute('aria-current'))).toHaveLength(1)
+    expect(document.querySelector('button[aria-label="Open menu"]')).toBeNull()
+    expect(document.querySelector('dialog.drawer')).toBeNull()
+    expect(document.querySelector('nav[aria-label="Samples and projects"]')).toBeNull()
+  })
+
+  it('Settings is a gear in the top bar', async () => {
+    const gear = document.querySelector<HTMLButtonElement>('header button[aria-label="Settings"]')
+    expect(gear).not.toBeNull()
+    await act(async () => gear!.click())
+    expect(document.querySelector('dialog[open]')).not.toBeNull()
+  })
+
+  it('each item opens its page, with the section title as heading; Home goes back', async () => {
+    await tapItem('Samples')
+    expect(pageHeading()).toBe('Samples')
+    expect(current()).toBe('Samples')
+    expect(document.querySelectorAll('.nav-page .proj.sample').length).toBe(6)
+    await tapItem('Projects')
+    expect(pageHeading()).toBe('Projects')
+    expect(current()).toBe('Projects')
+    expect(document.querySelector('.nav-page button[aria-label="New project"]')).not.toBeNull()
+    await tapItem('Analyses')
+    expect(pageHeading()).toBe('Analyses')
+    expect(current()).toBe('Analyses')
+    expect(document.querySelector('.nav-page button[aria-label="New analysis"]')).not.toBeNull()
+    expect(document.querySelector('.nav-page')?.textContent).toContain('Utility (Mendeley)') // the saved analysis
+    await tapItem('Home')
+    expect(pageHeading()).toBeNull()
+    expect(current()).toBe('Home')
+    expect(document.querySelector('main .home-intro')).not.toBeNull()
+  })
+
+  it('a sample opens from its page: Samples stays current, and the action bar sits above the nav', async () => {
+    await chooseSample('400 MHz')
+    expect(pageHeading()).toBeNull()
+    expect(current()).toBe('Samples')
+    const bar = document.querySelector('.action-bar')!
+    const nav = document.querySelector('nav[aria-label="Main"]')!
+    expect(bar).not.toBeNull()
+    // The bar is in the main column, before the nav; the stylesheet pins it right above the nav (.layout-phone .action-bar).
+    expect(bar.closest('main')).not.toBeNull()
+    expect(bar.compareDocumentPosition(nav) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(document.querySelector('.app')!.classList.contains('layout-phone')).toBe(true)
+    // No action bar on the list pages.
+    await tapItem('Analyses')
+    expect(document.querySelector('.action-bar')).toBeNull()
+  })
+
+  it('an analysis opens from the Analyses page: Analyses is current; New analysis is Analyses too', async () => {
+    await tapItem('Analyses')
+    const open = [...document.querySelectorAll<HTMLButtonElement>('.nav-page button.proj-open')].find((b) => b.textContent?.includes('Utility (Mendeley)'))
+    await act(async () => open!.click())
+    expect(pageHeading()).toBeNull()
+    expect(current()).toBe('Analyses')
+    expect(document.getElementById('viewer')).not.toBeNull()
+
+    await tapItem('Analyses')
+    await act(async () => document.querySelector<HTMLButtonElement>('.nav-page button[aria-label="New analysis"]')!.click())
+    expect(pageHeading()).toBeNull()
+    expect(document.querySelector('section[aria-label="Input B-Scan"]')).not.toBeNull()
+    expect(current()).toBe('Analyses')
+  })
+
+  it('a project opens from the Projects page: Projects is current, also in its New analysis', async () => {
+    await tapItem('Projects')
+    await act(async () => document.querySelector<HTMLButtonElement>('.nav-page button[aria-label="New project"]')!.click())
+    expect(pageHeading()).toBeNull()
+    expect(current()).toBe('Projects')
+    await tapItem('Home')
+    await tapItem('Projects')
+    const open = [...document.querySelectorAll<HTMLButtonElement>('.nav-page button.proj-open')].find((b) => b.textContent?.includes('Project 1'))
+    expect(open).toBeDefined()
+    await act(async () => open!.click())
+    expect(pageHeading()).toBeNull()
+    expect(current()).toBe('Projects')
+    const add = [...document.querySelectorAll<HTMLButtonElement>('main button')].find((b) => b.textContent?.includes('New analysis'))
+    await act(async () => add!.click())
+    expect(document.querySelector('header h1')?.textContent).toBe('New analysis')
+    expect(current()).toBe('Projects')
+  })
+
+  it('hides Samples when Settings → View samples is off', async () => {
+    localStorage.setItem('gpradar-settings', JSON.stringify({ showSamples: false }))
+    await remountApp()
+    expect(items().map((b) => b.textContent)).toEqual(['Home', 'Projects', 'Analyses'])
+  })
+})
+
+describe('tablets and desktops keep the side menu', () => {
+  afterEach(() => {
+    // @ts-expect-error: back to jsdom without matchMedia for the other tests
+    window.matchMedia = undefined
+  })
+
+  it('desktop: the side menu column, no bottom nav', () => {
+    expect(document.querySelector('nav[aria-label="Samples and projects"]')).not.toBeNull()
+    expect(document.querySelector('nav[aria-label="Main"]')).toBeNull()
+  })
+
+  it('tablet: the menu button and the side menu in the drawer, no bottom nav', async () => {
+    stubWidth(800)
+    await remountApp()
+    expect(document.querySelector('.app')!.classList.contains('layout-tablet')).toBe(true)
+    expect(document.querySelector('button[aria-label="Open menu"]')).not.toBeNull()
+    expect(document.querySelector('dialog.drawer nav[aria-label="Samples and projects"]')).not.toBeNull()
+    expect(document.querySelector('nav[aria-label="Main"]')).toBeNull()
+    expect(document.querySelector('header button[aria-label="Settings"]')).toBeNull()
   })
 })
 
@@ -916,7 +1083,7 @@ describe('processing steps (API 2.0)', () => {
     await chooseSample('400 MHz')
     await act(async () => panelButton('SEC')!.click())
     const panel = document.querySelector('aside.inputpanel')
-    expect(panel?.textContent).toContain('The detector was trained on AGC-style images; SEC was validated on few scenes.')
+    expect(panel?.textContent).not.toContain('trained on AGC-style images')
     await setSec('SEC attenuation (dB/m)', '4')
     await act(async () => panelButton('1 · Run processing')!.click())
     expect(runs[0].req.steps).toBeUndefined()
@@ -953,6 +1120,185 @@ describe('processing steps (API 2.0)', () => {
     expect(dewow[0].closest('aside')).not.toBeNull()
     await act(async () => dewow[0].click())
     expect(dewow[0].checked).toBe(false)
+  })
+})
+
+describe('gain default per input and API version', () => {
+  const pressed = () => document.querySelector('aside [aria-label="Gain method"] button[aria-pressed="true"]')?.textContent ?? null
+  const fullButton = () => [...document.querySelectorAll<HTMLButtonElement>('aside [aria-label="Processing mode"] button')].find((b) => b.textContent === 'Full pipeline')!
+  const openSaved = async (name: string) => {
+    const open = [...document.querySelectorAll<HTMLButtonElement>('button.proj-open')].find((b) => b.textContent?.includes(name))
+    expect(open).toBeDefined()
+    await act(async () => open!.click())
+  }
+  const savedRaw = (id: string, name: string, steps?: Analysis['steps']): Analysis => ({
+    id,
+    name,
+    createdAt: 3,
+    updatedAt: 3,
+    pinned: false,
+    archived: false,
+    projectId: null,
+    source: { kind: 'gprmax', label: `${id}.out`, sampleId: null },
+    mode: 'full',
+    threshold: 0.25,
+    ...(steps ? { steps } : {}),
+    result: runResult20(`${id}.out`),
+  })
+
+  async function remount(version: string) {
+    apiVersion = version
+    act(() => root.unmount())
+    root = createRoot(host)
+    await act(async () => root.render(<App />))
+    for (let i = 0; i < 4; i++) await settle()
+  }
+  beforeEach(() => {
+    sampleResultCalls.length = 0
+  })
+  afterEach(() => {
+    apiVersion = '1.1.1'
+  })
+
+  describe('API 2.2', () => {
+    beforeEach(async () => {
+      db.analyses.set('agc-run', savedRaw('agc-run', 'AGC run', { ...DEFAULT_STEP_CHOICE, enabled: [...DEFAULT_STEP_CHOICE.enabled], gain: 'agc' }))
+      db.analyses.set('no-steps', savedRaw('no-steps', 'No steps run'))
+      await remount('2.2.0')
+    })
+
+    it('a raw record starts with SEC, which is not sent with the default numbers', async () => {
+      await chooseSample('400 MHz')
+      expect(pressed()).toBe('SEC')
+      await act(async () => panelButton('1 · Run processing')!.click())
+      expect(runs[0].req.sampleId).toBe('g')
+      expect(runs[0].req.gain_method).toBeUndefined()
+      expect(runs[0].req.steps).toBeUndefined()
+      expect(runs[0].req.sec_attenuation_db_m).toBeUndefined()
+    })
+
+    it('AGC on a raw record sends gain_method=agc and no SEC numbers', async () => {
+      await chooseSample('400 MHz')
+      await act(async () => panelButton('AGC')!.click())
+      expect(pressed()).toBe('AGC')
+      await act(async () => panelButton('1 · Run processing')!.click())
+      expect(runs[0].req.gain_method).toBe('agc')
+      expect(runs[0].req.sec_attenuation_db_m).toBeUndefined()
+    })
+
+    it('SEC with a number of your own on a raw record sends SEC and its numbers', async () => {
+      await chooseSample('400 MHz')
+      const el = document.querySelector<HTMLInputElement>('aside input[aria-label="SEC max gain (dB)"]')!
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(el, '40')
+        el.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+      await act(async () => panelButton('1 · Run processing')!.click())
+      expect(runs[0].req).toMatchObject({ gain_method: 'sec', sec_attenuation_db_m: 2, sec_max_gain_db: 40, sec_power: 1 })
+    })
+
+    it('an image starts with AGC (nothing sent); SEC on an image sends SEC and its numbers', async () => {
+      await chooseSample('Utility')
+      expect(pressed()).toBe('AGC')
+      await act(async () => fullButton().click())
+      expect(pressed()).toBe('AGC')
+      await act(async () => panelButton('1 · Run processing')!.click())
+      expect(runs[0].req.mode).toBe('full')
+      expect(runs[0].req.gain_method).toBeUndefined()
+      await finishRun(0, runResult20('utility.png'))
+
+      await act(async () => panelButton('SEC')!.click())
+      await act(async () => panelButton('1 · Run processing')!.click())
+      expect(runs[1].req).toMatchObject({ gain_method: 'sec', sec_attenuation_db_m: 2, sec_max_gain_db: 60, sec_power: 1 })
+    })
+
+    it('a picked sample starts with its own default, whatever was chosen before', async () => {
+      await chooseSample('400 MHz')
+      await act(async () => panelButton('AGC')!.click())
+      await chooseSample('Utility')
+      expect(pressed()).toBe('AGC')
+      await act(async () => fullButton().click())
+      await act(async () => panelButton('SEC')!.click())
+      await chooseSample('400 MHz')
+      expect(pressed()).toBe('SEC')
+    })
+
+    it('a featured raw sample shows its stored result with SEC, and the unchanged setup does not run again', async () => {
+      await chooseSample('Stored pipe')
+      await settle()
+      await settle()
+      expect(sampleResultCalls).toEqual(['s'])
+      expect(runs).toHaveLength(0)
+      expect(pressed()).toBe('SEC')
+      // The default setup is the stored one: Run waits for a change, and Reset is not offered.
+      expect(panelButton('1 · Run processing')!.disabled).toBe(true)
+      expect(panelButton('Reset')).toBeUndefined()
+      // AGC is a change; back to SEC is the stored setup again.
+      await act(async () => panelButton('AGC')!.click())
+      expect(panelButton('1 · Run processing')!.disabled).toBe(false)
+      await act(async () => panelButton('SEC')!.click())
+      expect(panelButton('1 · Run processing')!.disabled).toBe(true)
+    })
+
+    it('a saved analysis keeps the gain it ran with; one saved without steps gets the default', async () => {
+      await openSaved('AGC run')
+      expect(pressed()).toBe('AGC')
+      expect(panelButton('Reset')).toBeUndefined()
+      await openSaved('No steps run')
+      expect(pressed()).toBe('SEC')
+      expect(panelButton('Reset')).toBeUndefined()
+    })
+  })
+
+  describe('API 2.1 (AGC is the default everywhere)', () => {
+    beforeEach(async () => {
+      await remount('2.1.0')
+    })
+
+    it('a raw record starts with AGC (nothing sent); SEC sends gain_method=sec with its numbers', async () => {
+      await chooseSample('400 MHz')
+      expect(pressed()).toBe('AGC')
+      await act(async () => panelButton('1 · Run processing')!.click())
+      expect(runs[0].req.gain_method).toBeUndefined()
+      await finishRun(0, runResult20('sim.out'))
+
+      await act(async () => panelButton('SEC')!.click())
+      await act(async () => panelButton('1 · Run processing')!.click())
+      expect(runs[1].req).toMatchObject({ gain_method: 'sec', sec_attenuation_db_m: 2, sec_max_gain_db: 60, sec_power: 1 })
+    })
+
+    it('a stored raw sample shows AGC', async () => {
+      await chooseSample('Stored pipe')
+      await settle()
+      await settle()
+      expect(pressed()).toBe('AGC')
+      expect(panelButton('1 · Run processing')!.disabled).toBe(true)
+    })
+  })
+})
+
+describe('Run buttons pinned to the bottom of the right panel', () => {
+  const panel = () => document.querySelector<HTMLElement>('aside.inputpanel')!
+
+  it('are the last element of the panel in Full pipeline, with Reset once the setup changed', async () => {
+    await chooseSample('400 MHz')
+    const last = panel().lastElementChild!
+    expect(last.classList.contains('run-footer')).toBe(true)
+    expect([...last.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['1 · Run processing', '2 · Run detection'])
+    // Run info comes before the buttons now.
+    expect(last.previousElementSibling?.textContent).toContain('Run info')
+
+    await act(async () => panelButton('1 · Run processing')!.click())
+    await finishRun(0, runResult('sim.out'))
+    await setFrequency('500')
+    expect([...panel().lastElementChild!.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['1 · Run processing', '2 · Run detection', 'Reset'])
+  })
+
+  it('are the last element of the panel in Detector only', async () => {
+    await chooseSample('Utility')
+    const last = panel().lastElementChild!
+    expect(last.classList.contains('run-footer')).toBe(true)
+    expect([...last.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Run detection'])
   })
 })
 

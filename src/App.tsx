@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ActionBar } from './components/ActionBar'
 import { AddSamplesDialog } from './components/AddSamplesDialog'
 import { AuthDialog } from './components/AuthDialog'
+import { BottomNav, type NavItemId } from './components/BottomNav'
 import { BottomSheet } from './components/BottomSheet'
 import { PipeLocation } from './components/CircleOverlay'
 import { DetectionCards, PipeCards } from './components/DetectionCards'
@@ -14,9 +15,10 @@ import { HomePanel } from './components/HomePanel'
 import { PrototypeBanner } from './components/MphilIntro'
 import { AnalysisIcon, ArchiveIcon, DownloadIcon, ExitFullscreenIcon, MoveIcon, PencilIcon, PinIcon, ShareIcon, TrashIcon } from './components/icons'
 import { InfoDialog } from './components/InfoDialog'
+import { NavPage } from './components/NavPage'
 import { InputPanel, SetupFields } from './components/InputPanel'
 import { ItemMenu, type MenuItem } from './components/ItemMenu'
-import { LeftNav } from './components/LeftNav'
+import { LeftNav, type NavSectionId } from './components/LeftNav'
 import { AnalysesNav, ProjectsNav } from './components/LibraryNav'
 import { MoveDialog } from './components/MoveDialog'
 import { NewAnalysisView, type DraftItem } from './components/NewAnalysisView'
@@ -33,7 +35,7 @@ import { MigrationTabProvider, PipeTabProvider, type Stage } from './components/
 import { StepsProvider, type StepsControl } from './components/StepChecklist'
 import { Viewer } from './components/Viewer'
 import { useBackend, useSamples } from './hooks/useBackend'
-import { processingFields, sampleResult } from './lib/api'
+import { defaultGain, processingFields, sampleResult } from './lib/api'
 import { useBatch, type QueueItem } from './hooks/useBatch'
 import { useFullscreen } from './hooks/useFullscreen'
 import { useBreakpoint } from './hooks/useBreakpoint'
@@ -64,10 +66,12 @@ import { SHOW_MPHIL_BANNER } from './lib/mphil'
 import { projectZip } from './lib/projectZip'
 import { allowedMode, bindRemoveAddedSample, isCatalogSample, listedSamples, withAddedSample, withoutAddedSample } from './lib/settings'
 import { kindLabel, sourceKind, sourceTitle, type Source } from './lib/source'
-import { copyStepChoice, DEFAULT_STEP_CHOICE, METADATA_FIELDS, type Detection, type InputKind, type MetadataField, type Mode, type RunResponse, type Sample, type StepChoice } from './lib/types'
+import { copyStepChoice, METADATA_FIELDS, type Detection, type GainMethod, type InputKind, type MetadataField, type Mode, type RunResponse, type Sample, type StepChoice } from './lib/types'
 import { validateFile } from './lib/validate'
 
 type Selection = { runId: string; id: number; from: 'box' | 'row' }
+/** Where the gain method of the setup comes from (see gainFrom in App). */
+type GainFrom = 'default' | 'user' | 'saved'
 /** Key of a library item: "p:<project id>" or "a:<analysis id>". */
 type ItemKey = string
 
@@ -116,8 +120,15 @@ export default function App() {
   const [meta, setMeta] = useState<MetaStrings>(EMPTY_META)
   const [metaOpen, setMetaOpen] = useState(true)
   /** Mode and metadata of the result on screen: the form is prefilled from it, and edits are compared to it. */
-  const [shownSetup, setShownSetup] = useState<{ mode: Mode; meta: ShownMeta; steps: StepChoice; migrate: boolean } | null>(null)
+  const [shownSetup, setShownSetup] = useState<{ mode: Mode; meta: ShownMeta; steps: StepChoice; gainFrom: GainFrom; migrate: boolean } | null>(null)
   const [stepChoice, setStepChoice] = useState<StepChoice>(() => copyStepChoice())
+  /**
+   * Where the gain method comes from. default: the API's default for the input and version
+   * (defaultGain), so it follows a change of input or a /health that answers late; user: the
+   * user picked AGC or SEC; saved: the gain a saved analysis ran with. Only default ignores
+   * stepChoice.gain.
+   */
+  const [gainFrom, setGainFrom] = useState<GainFrom>('default')
   /** Migrate after detection. On by default; a ticked box is not sent (the server's own default). */
   const [migrate, setMigrate] = useState(true)
   /** Which of εr and velocity the form edits and sends (API 2.0; the other is derived). */
@@ -157,8 +168,10 @@ export default function App() {
   const lastSetup = useRef<RunSetup | null>(null)
   /** Setup of the picked sample's first finished run: a later run with another setup is saved as "(edited)". */
   const firstSampleSetup = useRef<RunSetup | null>(null)
-  /** Phones and tablets: the side menu drawer. */
+  /** Tablets: the side menu drawer. */
   const [drawerOpen, setDrawerOpen] = useState(false)
+  /** Phones: the list page opened from the bottom nav (Samples, Projects, Analyses), or null. */
+  const [navPage, setNavPage] = useState<NavSectionId | null>(null)
   /** Phones: the setup bottom sheet (steps 2 and 3). */
   const [sheetOpen, setSheetOpen] = useState(false)
   /** Phones: the Export menu of the bottom bar (anchored to its button). */
@@ -171,6 +184,7 @@ export default function App() {
   // resolved again by the API, so they are neither sent nor checked against the ranges.
   // API 2.0 backends also take εr (or velocity, never both) and the antenna offset; 1.1 rejects them.
   const extendedMeta = backend.supportsCircles
+  const apiVersion = backend.health?.api_version ?? null
   const metaOptions = useMemo(() => ({ pair: extendedMeta ? pair : ('velocity_m_ns' as const), extended: extendedMeta }), [extendedMeta, pair])
   const { values: metaValues, errors: metaErrors } = useMemo(
     () => parseMetadata(userMeta(meta, shownSetup?.meta ?? null), metaOptions),
@@ -196,16 +210,31 @@ export default function App() {
     [result],
   )
   const current = result && sel?.runId === result.run_id ? sel : null
+  /** The input the steps apply to: the chosen one, else the shown result's (an upload is not kept). */
+  const inputKind = source ? sourceKind(source) : (result?.input.kind ?? null)
+  const inputGain: GainMethod = defaultGain(inputKind, apiVersion)
+  /** The steps shown and sent: the gain is the API's default unless it was set. */
+  const choice = useMemo(() => (gainFrom === 'default' ? { ...stepChoice, gain: inputGain } : stepChoice), [stepChoice, gainFrom, inputGain])
+  /** The steps of the result on screen, resolved the same way. */
+  const shownSteps = useMemo(
+    () => (shownSetup ? (shownSetup.gainFrom === 'default' ? { ...shownSetup.steps, gain: inputGain } : shownSetup.steps) : null),
+    [shownSetup, inputGain],
+  )
   const selectedId = current ? current.id : topId
 
-  /** Prefill the setup from a result on screen: its mode, steps and the metadata values it used, panel open. */
-  const showSetupOf = (r: RunResponse, m: Mode, stepsChoice: StepChoice = DEFAULT_STEP_CHOICE) => {
+  /**
+   * Prefill the setup from a result on screen: its mode, steps and the metadata values it used, panel open.
+   * No steps (a stored sample result, an analysis saved without them): every step and the default gain.
+   */
+  const showSetupOf = (r: RunResponse, m: Mode, stepsChoice: StepChoice | null | undefined, from: GainFrom) => {
     const sm = shownMeta(r.metadata)
     const steps = copyStepChoice(stepsChoice)
+    const gain: GainFrom = stepsChoice ? from : 'default'
     const asked = migrationChoice(r)
-    setShownSetup({ mode: m, meta: sm, steps, migrate: asked })
+    setShownSetup({ mode: m, meta: sm, steps, gainFrom: gain, migrate: asked })
     setMeta(sm.strings)
     setStepChoice(steps)
+    setGainFrom(gain)
     setMigrate(asked)
     setMetaOpen(true)
   }
@@ -226,7 +255,7 @@ export default function App() {
     const typed = userMeta(meta, shownSetup?.meta ?? null)
     const strings = { ...sm.strings }
     for (const f of METADATA_FIELDS) if (typed[f].trim() !== '') strings[f] = typed[f]
-    setShownSetup({ mode: s.default_mode, meta: sm, steps: copyStepChoice(), migrate: true })
+    setShownSetup({ mode: s.default_mode, meta: sm, steps: copyStepChoice(), gainFrom: 'default', migrate: true })
     setMeta(strings)
     setMetaOpen(true)
   }
@@ -241,6 +270,7 @@ export default function App() {
     setSource(null)
     setMode('full')
     setStepChoice(copyStepChoice())
+    setGainFrom('default')
     setMigrate(true)
     setName(null)
     setAnalysisId(null)
@@ -280,8 +310,8 @@ export default function App() {
       // Full pipeline: this is Run processing; the detections wait for Run detection.
       setDetected(runMode !== 'full')
       setStage(runMode === 'full' ? 'preprocessing' : 'detections')
-      const fields = processingFields(stepChoice, sourceKind(src), runMode, backend.supportsCircles)
-      lastSetup.current = { mode: runMode, metadata: metaValues, steps: stepChoice }
+      const fields = processingFields(choice, sourceKind(src), runMode, apiVersion)
+      lastSetup.current = { mode: runMode, metadata: metaValues, steps: choice }
       // Ticked: omit migrate, so the server's default (and a stored sample) still match.
       // Unticked: send false. API 1.1 never receives the field.
       const base = {
@@ -292,7 +322,7 @@ export default function App() {
       }
       run.run(src.type === 'sample' ? { ...base, sampleId: src.sample.id } : { ...base, file: src.file }, sourceKind(src))
     },
-    [metaInvalid, metaValues, run, settings, stepChoice, migrate, backend.supportsCircles],
+    [metaInvalid, metaValues, run, settings, choice, apiVersion, migrate, backend.supportsCircles],
   )
 
   const pickSample = (s: Sample) => {
@@ -307,6 +337,7 @@ export default function App() {
     setSource(src)
     setMode(s.default_mode)
     setStepChoice(copyStepChoice())
+    setGainFrom('default')
     setMigrate(true)
     setFileError(null)
     setChecking(false)
@@ -336,8 +367,9 @@ export default function App() {
    * run, so an edited re-run is saved as "<sample name> (edited)".
    */
   const showStoredResult = (r: RunResponse) => {
-    const steps = copyStepChoice()
-    showSetupOf(r, r.mode, steps)
+    // Made with the sample's default setup: every step and the API's default gain for its kind.
+    const steps = { ...copyStepChoice(), gain: defaultGain(r.input.kind, apiVersion) }
+    showSetupOf(r, r.mode, null, 'default')
     setMode(r.mode)
     setDetected(true)
     setStage('detections')
@@ -367,7 +399,9 @@ export default function App() {
     setAnalysisId(null)
     setSource({ type: 'file', file, kind: v.kind })
     setMode(v.kind === 'image' ? 'detector' : 'full')
-    setStepChoice(copyStepChoice())
+    // A gain the user picked stays; otherwise it follows the new input's default.
+    setStepChoice((c) => ({ ...copyStepChoice(), gain: c.gain }))
+    if (gainFrom !== 'user') setGainFrom('default')
     setMigrate(true)
   }
 
@@ -401,7 +435,7 @@ export default function App() {
   useEffect(() => {
     onRunDone.current = (r: RunResponse) => {
       const sent = lastSetup.current?.steps ?? copyStepChoice()
-      showSetupOf(r, r.mode, sent)
+      showSetupOf(r, r.mode, sent, gainFrom)
       const sample = source?.type === 'sample' ? source.sample : null
       const setup = lastSetup.current ?? { mode: r.mode, metadata: {}, steps: sent }
       const outcome = singleRunOutcome({
@@ -455,7 +489,7 @@ export default function App() {
     setAnalysisId(id)
     setName(a.name)
     setMode(a.mode)
-    showSetupOf(a.result, a.mode, a.steps ?? DEFAULT_STEP_CHOICE)
+    showSetupOf(a.result, a.mode, a.steps, 'saved')
     setThreshold(a.threshold)
     setDetected(true)
     setStage('detections')
@@ -717,18 +751,21 @@ export default function App() {
   const setupChanged =
     !!result &&
     !!shownSetup &&
-    (mode !== shownSetup.mode || metaChanged(meta, shownSetup.meta) || !sameSteps(stepChoice, shownSetup.steps) || migrate !== shownSetup.migrate)
+    (mode !== shownSetup.mode || metaChanged(meta, shownSetup.meta) || !sameSteps(choice, shownSteps) || migrate !== shownSetup.migrate)
   const fullMode = allowedMode(mode, settings) === 'full'
   const stepsControl: StepsControl = useMemo(
     () => ({
-      choice: stepChoice,
-      onChange: setStepChoice,
+      choice,
+      onChange: (next: StepChoice) => {
+        if (next.gain !== choice.gain) setGainFrom('user')
+        setStepChoice(next)
+      },
       kind: source ? sourceKind(source) : (result?.input.kind ?? null),
       mode: fullMode ? 'full' : 'detector',
       supportsSteps: backend.supportsCircles,
       processing: result?.processing ?? null,
     }),
-    [stepChoice, source, result, fullMode, backend.supportsCircles],
+    [choice, source, result, fullMode, backend.supportsCircles],
   )
   const processedReady = !!result && result.mode === 'full' && !detected && !setupChanged && !busy
   // Re-running the same input is allowed at any time (same or changed setup), except over a stored
@@ -853,22 +890,26 @@ export default function App() {
     onMenu: (key: ItemKey, anchor: HTMLElement) => toggleMenu(key, anchor, 'list'),
   }
 
-  // Side menu actions that leave the menu also close the drawer (phones, tablets).
+  // Side menu actions that leave the menu also close the drawer (tablets) and, on phones, the list page.
   const closeDrawer = () => setDrawerOpen(false)
+  const leaveMenu = () => {
+    setDrawerOpen(false)
+    setNavPage(null)
+  }
   const leftNavProps = {
     samples: shownSamples,
     // A sample run is not an analysis: the sample is what is highlighted (until an edited re-run is saved).
     activeSampleId: !projectViewId && !draft && !analysisId && source?.type === 'sample' ? source.sample.id : null,
     onPickSample: (s: Sample) => {
-      closeDrawer()
+      leaveMenu()
       pickSample(s)
     },
     onNewAnalysis: () => {
-      closeDrawer()
+      leaveMenu()
       newAnalysis()
     },
     onNewProject: () => {
-      closeDrawer()
+      leaveMenu()
       newProject()
     },
     onAddSamples: hasCatalog
@@ -887,7 +928,7 @@ export default function App() {
       setDialog('settings')
     },
     onHome: () => {
-      closeDrawer()
+      leaveMenu()
       goHome()
     },
     showSamples: settings.showSamples,
@@ -897,11 +938,11 @@ export default function App() {
       <ProjectsNav
         {...nav}
         onOpenProject={(id) => {
-          closeDrawer()
+          leaveMenu()
           openProject(id)
         }}
         onOpenAnalysis={(id) => {
-          closeDrawer()
+          leaveMenu()
           openAnalysis(id)
         }}
       />
@@ -910,7 +951,7 @@ export default function App() {
       <AnalysesNav
         {...nav}
         onOpenAnalysis={(id) => {
-          closeDrawer()
+          leaveMenu()
           openAnalysis(id)
         }}
         onSignIn={() => {
@@ -921,9 +962,30 @@ export default function App() {
     ),
   }
 
+  // Phones: the list page on screen (none off phones, and no Samples page with samples hidden).
+  const page = phone && navPage && (navPage !== 'samples' || settings.showSamples) ? navPage : null
+  // Phones: the bottom nav item of the screen on view.
+  const navActive: NavItemId = page
+    ? page
+    : home
+      ? 'home'
+      : projectViewId || draft || currentAnalysis?.projectId
+        ? 'projects'
+        : source?.type === 'sample' && !analysisId
+          ? 'samples'
+          : 'analyses'
+  const selectNav = (id: NavItemId) => {
+    if (id === 'home') {
+      leaveMenu()
+      goHome()
+    } else setNavPage(id)
+    // A new page starts at its top (phones scroll the whole page).
+    document.scrollingElement?.scrollTo?.({ top: 0 })
+  }
+
   // Phones: the bottom sheet holds steps 2 and 3; offered, like the desktop panel, only while
   // setting up or running an analysis (with an input chosen).
-  const sheetAvailable = phone && showSetup && (!!draft || !!source || busy || !!result)
+  const sheetAvailable = phone && !page && showSetup && (!!draft || !!source || busy || !!result)
   const runFromBar = () => {
     if (metaInvalid) {
       setMetaOpen(true)
@@ -931,7 +993,7 @@ export default function App() {
     } else runNext()
   }
   // Phones: what the bottom action bar offers (none on Home and in the project window).
-  const barKind: 'batch' | 'result' | 'setup' | null = !phone
+  const barKind: 'batch' | 'result' | 'setup' | null = !phone || page
     ? null
     : draft && draftProject
       ? 'batch'
@@ -973,6 +1035,7 @@ export default function App() {
               setMeta(shownSetup.meta.strings)
               setMode(shownSetup.mode)
               setStepChoice(copyStepChoice(shownSetup.steps))
+              setGainFrom(shownSetup.gainFrom)
               setMigrate(shownSetup.migrate)
             },
           }
@@ -997,7 +1060,7 @@ export default function App() {
   const showPipes = stage === 'pipes' && pipeReason == null && !!result
   // Full screen holds only the central view, so menus anchored outside it (the export menu,
   // an item menu) would stay behind it: close them first. The panels keep their state.
-  const centralShown = !projectViewId && !draft && !home && (busy || !!result || storedLoading)
+  const centralShown = !page && !projectViewId && !draft && !home && (busy || !!result || storedLoading)
   const enterFullscreen =
     fullscreen.supported && centralShown
       ? () => {
@@ -1019,7 +1082,8 @@ export default function App() {
           <ResizeHandle side="left" width={panels.leftW} onResize={panels.setLeftW} label="Resize side menu (arrow keys)" />
         </>
       )}
-      {!desktop && (
+      {/* Tablets only: phones have the bottom nav instead. */}
+      {!desktop && !phone && (
         <Drawer open={drawerOpen} onClose={closeDrawer} label="Side menu">
           <LeftNav variant="drawer" onHide={closeDrawer} {...leftNavProps} />
         </Drawer>
@@ -1029,8 +1093,9 @@ export default function App() {
         <TopBar
           layout={bp}
           onOpenDrawer={() => setDrawerOpen(true)}
+          onSettings={() => setDialog('settings')}
           title={title}
-          bare={home}
+          bare={home || !!page}
           crumb={crumb}
           editable={!draft}
           customTitle={viewedProject ? true : name != null}
@@ -1061,7 +1126,9 @@ export default function App() {
               run={run}
               notice={notice}
             />
-            {viewedProject ? (
+            {page ? (
+              <NavPage key={page} page={page} {...leftNavProps} />
+            ) : viewedProject ? (
               <>
                 {SHOW_MPHIL_BANNER && <PrototypeBanner />}
                 <ProjectView
@@ -1245,6 +1312,9 @@ export default function App() {
           />
         )}
       </main>
+
+      {/* Phones: the main navigation. Hidden in full screen (only the central view is shown). */}
+      {phone && !fullscreen.on && <BottomNav active={navActive} showSamples={settings.showSamples} onSelect={selectNav} />}
 
       {!phone && panels.rightOpen && showSetup && (
         <>

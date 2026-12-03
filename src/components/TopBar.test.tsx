@@ -20,7 +20,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-function render(layout: Breakpoint, bare = false, onFullscreen: (() => void) | null = () => {}) {
+function render(layout: Breakpoint, bare = false, onFullscreen: (() => void) | null = () => {}, onSettings?: () => void) {
   const noop = () => {}
   act(() =>
     root.render(
@@ -44,6 +44,7 @@ function render(layout: Breakpoint, bare = false, onFullscreen: (() => void) | n
         onToggleLeft={noop}
         onToggleRight={noop}
         onOpenDrawer={noop}
+        onSettings={onSettings}
         onFullscreen={onFullscreen}
       />,
     ),
@@ -80,5 +81,27 @@ describe('TopBar controls', () => {
     expect(labels()).not.toContain('Full screen')
     render('desktop', false, null)
     expect(labels()).not.toContain('Full screen')
+  })
+
+  it('phone: no menu button (the bottom nav replaces the drawer); a Settings gear right after the theme switch', () => {
+    const onSettings = vi.fn()
+    render('phone', false, null, onSettings)
+    const l = labels()
+    expect(l).not.toContain('Open menu')
+    expect(l.indexOf('Settings')).toBe(l.indexOf('Dark mode') + 1)
+    act(() => [...host.querySelectorAll<HTMLButtonElement>('header button')].find((b) => b.getAttribute('aria-label') === 'Settings')!.click())
+    expect(onSettings).toHaveBeenCalledOnce()
+  })
+
+  it('phone Home shows the logo and name as the heading', () => {
+    render('phone', true, null, () => {})
+    expect(host.querySelector('h1')?.textContent).toBe('GPRadar')
+    expect(host.querySelector('h1 svg')).not.toBeNull()
+  })
+
+  it('tablet keeps the menu button and has no Settings gear', () => {
+    render('tablet', false, null, () => {})
+    expect(labels()[0]).toBe('Open menu')
+    expect(labels()).not.toContain('Settings')
   })
 })

@@ -39,18 +39,21 @@ export const LogoIcon = ({ size = 30 }: { size?: number }) => (
 const mini = (color = 'var(--muted)') =>
   ({ fill: 'none', stroke: color, strokeWidth: MINI_STROKE, strokeLinecap: 'round', strokeLinejoin: 'round', flex: '0 0 auto' }) as const
 
-/** Mini icon: one analysis (one B-scan) = the logo's brackets and hyperbola, plus the detected apex. */
-export const AnalysisIcon = ({ size = 16 }: { size?: number }) => (
-  <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true" style={mini()}>
+/**
+ * Mini icon: one analysis (one B-scan) = the logo's brackets and hyperbola, plus the detected apex.
+ * The mini icons are muted by default; `color` (e.g. currentColor in the phone bottom nav) overrides it.
+ */
+export const AnalysisIcon = ({ size = 16, color = 'var(--muted)' }: { size?: number; color?: string }) => (
+  <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true" style={mini(color)}>
     <path d={MINI_ANALYSIS_BRACKETS} />
     <path d={LOGO_HYPERBOLA} />
-    <circle cx="16" cy="12" r="2.4" fill="var(--muted)" stroke="none" />
+    <circle cx="16" cy="12" r="2.4" fill={color} stroke="none" />
   </svg>
 )
 
 /** Mini icon: a project = several analyses stacked (a frame behind the logo mark). */
-export const ProjectIcon = ({ size = 16 }: { size?: number }) => (
-  <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true" style={mini()}>
+export const ProjectIcon = ({ size = 16, color }: { size?: number; color?: string }) => (
+  <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true" style={mini(color)}>
     <path d={MINI_PROJECT_FRAME} />
     <path d={MINI_PROJECT_BRACKETS} />
     <path d={MINI_PROJECT_HYPERBOLA} />
@@ -61,10 +64,28 @@ export const ProjectIcon = ({ size = 16 }: { size?: number }) => (
  * Mini icon: a bundled sample (a scan in a frame); dashed hyperbola = simulated with gprMax.
  * Pass the sample's kind: only gprmax is simulated (an image or a field record is real data).
  */
-export const SampleIcon = ({ size = 16, kind, simulated = kind === 'gprmax' }: { size?: number; kind?: InputKind; simulated?: boolean }) => (
-  <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true" style={mini()}>
+export const SampleIcon = ({
+  size = 16,
+  kind,
+  simulated = kind === 'gprmax',
+  color,
+}: {
+  size?: number
+  kind?: InputKind
+  simulated?: boolean
+  color?: string
+}) => (
+  <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true" style={mini(color)}>
     <rect x="4" y="5" width="24" height="22" rx="4" />
     <path d={MINI_SAMPLE_HYPERBOLA} strokeDasharray={simulated ? '3 3.2' : undefined} />
+  </svg>
+)
+
+/** Home (phone bottom nav): a house outline, roof and body, with a door opening. */
+export const HomeIcon = ({ size = 24 }: { size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" style={line(1.8, 'currentColor', { strokeLinecap: 'round', strokeLinejoin: 'round', flex: '0 0 auto' })}>
+    <path d="M3.5 11 12 4l8.5 7" />
+    <path d="M5.5 9.5V20h4.5v-5h4v5h4.5V9.5" />
   </svg>
 )
 

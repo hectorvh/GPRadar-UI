@@ -1,10 +1,13 @@
 import type { Theme } from '../hooks/useTheme'
 import type { Breakpoint } from '../lib/breakpoints'
 import { EditableTitle } from './EditableTitle'
-import { ChevronIcon, FullscreenIcon, InfoIcon, LogoIcon, MenuIcon, MoonIcon, PanelLeftIcon, PanelRightIcon, SunIcon } from './icons'
+import { ChevronIcon, FullscreenIcon, GearIcon, InfoIcon, LogoIcon, MenuIcon, MoonIcon, PanelLeftIcon, PanelRightIcon, SunIcon } from './icons'
 
 interface Props {
-  /** Phone and tablet: menu (drawer), title, info and theme (tablet: plus the setup panel toggle). Desktop: as before. */
+  /**
+   * Phone: title, info, theme and Settings (the bottom nav replaces the side menu). Tablet: menu
+   * (drawer), title, info, theme and the setup panel toggle. Desktop: as before.
+   */
   layout: Breakpoint
   title: string
   /** Home: no title, chip or title menu (the page is not a project or an analysis). */
@@ -31,8 +34,10 @@ interface Props {
   rightAvailable?: boolean
   onToggleLeft: () => void
   onToggleRight: () => void
-  /** Phones and tablets: opens the side-menu drawer. */
+  /** Tablets: opens the side-menu drawer. */
   onOpenDrawer: () => void
+  /** Phones: opens Settings (on tablet and desktop it is in the side menu). */
+  onSettings?: () => void
   /**
    * Puts the central view (stage tabs and viewer) in full screen. Null: no button (no view
    * on screen, or no Fullscreen API for elements). The top bar is hidden while it is on.
@@ -62,6 +67,7 @@ export function TopBar({
   onToggleLeft,
   onToggleRight,
   onOpenDrawer,
+  onSettings,
   onFullscreen = null,
 }: Props) {
   const dark = theme === 'dark'
@@ -70,7 +76,15 @@ export function TopBar({
 
   const titleArea = bare ? (
     <div className="topbar-title" style={{ flex: 1, minWidth: 0 }}>
-      <h1 className="sr">GPRadar</h1>
+      {phone ? (
+        // Phones have no side menu with the logo: the bar shows it on Home and the list pages.
+        <h1 className="topbar-brand">
+          <LogoIcon size={26} />
+          GPRadar
+        </h1>
+      ) : (
+        <h1 className="sr">GPRadar</h1>
+      )}
     </div>
   ) : (
     <div className="topbar-title" style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flex: 1 }}>
@@ -141,7 +155,7 @@ export function TopBar({
   if (compact) {
     return (
       <header className="topbar topbar-compact">
-        {menuButton}
+        {!phone && menuButton}
         {titleArea}
         {infoButton}
         <button
@@ -154,6 +168,11 @@ export function TopBar({
         >
           {dark ? <SunIcon /> : <MoonIcon />}
         </button>
+        {phone && onSettings && (
+          <button type="button" className="btn ghost icon" aria-label="Settings" title="Settings" aria-haspopup="dialog" onClick={onSettings}>
+            <GearIcon />
+          </button>
+        )}
         {fullscreenButton}
         {!phone && rightToggle}
       </header>

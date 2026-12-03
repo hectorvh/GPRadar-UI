@@ -4,6 +4,7 @@ import {
   STEP_NAMES,
   type ErrorBody,
   type ErrorCode,
+  type GainMethod,
   type Health,
   type InputKind,
   type MetadataInput,
@@ -82,17 +83,33 @@ async function getJson<T>(path: string, timeoutMs: number, signal?: AbortSignal)
 
 /** First API version that fits circles to detections (Detection.circle). */
 const CIRCLES_FROM = [2, 0] as const
+/** First API version whose full pipeline uses SEC by default on raw records. */
+const SEC_DEFAULT_FROM = [2, 2] as const
+
+/** True when api_version (e.g. "2.1.0") is `from` or later. Anything unreadable counts as older. */
+function versionAtLeast(apiVersion: string | null | undefined, from: readonly [number, number]): boolean {
+  const m = /^(\d+)\.(\d+)/.exec(apiVersion?.trim() ?? '')
+  if (!m) return false
+  const major = Number(m[1])
+  const minor = Number(m[2])
+  return major > from[0] || (major === from[0] && minor >= from[1])
+}
 
 /**
  * True when the backend's api_version (from /health, e.g. "1.1.1" or "2.0.0") is 2.0 or
  * later. Anything unreadable counts as an older backend.
  */
 export function supportsCircles(apiVersion: string | null | undefined): boolean {
-  const m = /^(\d+)\.(\d+)/.exec(apiVersion?.trim() ?? '')
-  if (!m) return false
-  const major = Number(m[1])
-  const minor = Number(m[2])
-  return major > CIRCLES_FROM[0] || (major === CIRCLES_FROM[0] && minor >= CIRCLES_FROM[1])
+  return versionAtLeast(apiVersion, CIRCLES_FROM)
+}
+
+/**
+ * The gain the server uses in full mode when the request names none. API 2.2: SEC for a raw
+ * record (gprMax or field data), AGC for an image. Older APIs, and an unknown input or version: AGC.
+ */
+export function defaultGain(kind: InputKind | null, apiVersion: string | null | undefined): GainMethod {
+  if (kind == null || kind === 'image') return 'agc'
+  return versionAtLeast(apiVersion, SEC_DEFAULT_FROM) ? 'sec' : 'agc'
 }
 
 export function getHealth(signal?: AbortSignal, timeoutMs = 20_000) {
@@ -128,8 +145,11 @@ export interface RunRequest {
   metadata: MetadataInput
   /** Enabled steps, in run order. Absent: the server runs every step (the 1.1 request). */
   steps?: StepName[]
-  /** Sent only for SEC. Absent: AGC, and the three SEC numbers are not sent. */
-  gain_method?: 'sec'
+  /**
+   * Sent only when it differs from the server's default for the input (see defaultGain).
+   * The three SEC numbers go only with 'sec'.
+   */
+  gain_method?: GainMethod
   sec_attenuation_db_m?: number
   sec_max_gain_db?: number
   sec_power?: number
@@ -148,6 +168,8 @@ const SEC_LIMITS = {
 } as const
 
 function secNumber(raw: string, min: number, max: number, fallback: number): number {
+  // Number('') is 0: a blank field must give the fallback, not zero.
+  if (raw.trim() === '') return fallback
   const n = Number(raw.trim())
   if (!Number.isFinite(n) || n < min || n > max) return fallback
   return n
@@ -156,31 +178,42 @@ function secNumber(raw: string, min: number, max: number, fallback: number): num
 /**
  * The processing form fields for one run.
  * Nothing is sent when the server would do this anyway: API 1.1, detector mode,
- * or (in full mode) every step that applies ticked with AGC. An image never sends
- * time_zero; with the other four ticked and AGC that is still "send nothing".
- * SEC numbers are sent only when Gain is ticked and the method is SEC.
+ * or (in full mode) every step that applies ticked with the default gain. An image never
+ * sends time_zero; with the other four ticked and AGC that is still "send nothing".
+ * gain_method is sent only when Gain is ticked and the method is not the default for this
+ * input and API (see defaultGain): agc for a raw record on API 2.2, sec elsewhere. SEC on
+ * API 2.2 raw records is sent only when a SEC number differs from the server's.
  */
 export function processingFields(
   choice: StepChoice | null | undefined,
   kind: InputKind | null,
   mode: Mode,
-  supportsSteps: boolean,
+  apiVersion: string | null | undefined,
 ): Pick<RunRequest, 'steps' | 'gain_method' | 'sec_attenuation_db_m' | 'sec_max_gain_db' | 'sec_power'> {
-  if (!supportsSteps || mode !== 'full') return {}
+  if (!supportsCircles(apiVersion) || mode !== 'full') return {}
   const picked = copyStepChoice(choice)
   const applicable = STEP_NAMES.filter((s) => !(s === 'time_zero' && kind === 'image'))
   const enabled = applicable.filter((s) => picked.enabled.includes(s))
-  const allOn = enabled.length === applicable.length
-  const sec = enabled.includes('gain') && picked.gain === 'sec'
-  if (allOn && !sec) return {}
   const out: Pick<RunRequest, 'steps' | 'gain_method' | 'sec_attenuation_db_m' | 'sec_max_gain_db' | 'sec_power'> = {}
-  if (!allOn) out.steps = STEP_NAMES.filter((s) => enabled.includes(s))
-  if (sec) {
-    out.gain_method = 'sec'
-    out.sec_attenuation_db_m = secNumber(picked.sec_attenuation_db_m, SEC_LIMITS.sec_attenuation_db_m.min, SEC_LIMITS.sec_attenuation_db_m.max, SEC_LIMITS.sec_attenuation_db_m.fallback)
-    out.sec_max_gain_db = secNumber(picked.sec_max_gain_db, SEC_LIMITS.sec_max_gain_db.min, SEC_LIMITS.sec_max_gain_db.max, SEC_LIMITS.sec_max_gain_db.fallback)
-    out.sec_power = secNumber(picked.sec_power, SEC_LIMITS.sec_power.min, SEC_LIMITS.sec_power.max, SEC_LIMITS.sec_power.fallback)
+  if (enabled.length !== applicable.length) out.steps = STEP_NAMES.filter((s) => enabled.includes(s))
+  if (!enabled.includes('gain')) return out
+  const fallback = defaultGain(kind, apiVersion)
+  if (picked.gain === 'agc') {
+    if (fallback === 'sec') out.gain_method = 'agc'
+    return out
   }
+  const sec = {
+    sec_attenuation_db_m: secNumber(picked.sec_attenuation_db_m, SEC_LIMITS.sec_attenuation_db_m.min, SEC_LIMITS.sec_attenuation_db_m.max, SEC_LIMITS.sec_attenuation_db_m.fallback),
+    sec_max_gain_db: secNumber(picked.sec_max_gain_db, SEC_LIMITS.sec_max_gain_db.min, SEC_LIMITS.sec_max_gain_db.max, SEC_LIMITS.sec_max_gain_db.fallback),
+    sec_power: secNumber(picked.sec_power, SEC_LIMITS.sec_power.min, SEC_LIMITS.sec_power.max, SEC_LIMITS.sec_power.fallback),
+  }
+  // SEC is already the default here: send it only with numbers of the user's own.
+  const serverSec =
+    fallback === 'sec' &&
+    sec.sec_attenuation_db_m === SEC_LIMITS.sec_attenuation_db_m.fallback &&
+    sec.sec_max_gain_db === SEC_LIMITS.sec_max_gain_db.fallback &&
+    sec.sec_power === SEC_LIMITS.sec_power.fallback
+  if (!serverSec) Object.assign(out, { gain_method: 'sec' as const }, sec)
   return out
 }
 
@@ -193,6 +226,7 @@ export function buildRunForm(req: RunRequest): FormData {
   if (Object.keys(req.metadata).length > 0) form.append('metadata', JSON.stringify(req.metadata))
   // An empty list is meaningful (run no step); a missing field means every step.
   if (req.steps != null) form.append('steps', JSON.stringify(req.steps))
+  if (req.gain_method === 'agc') form.append('gain_method', 'agc')
   if (req.gain_method === 'sec') {
     form.append('gain_method', 'sec')
     if (req.sec_attenuation_db_m != null) form.append('sec_attenuation_db_m', String(req.sec_attenuation_db_m))

@@ -130,7 +130,7 @@ function MigrateChoice(p: SetupProps & { kind: InputKind | null }) {
   )
 }
 
-/** Steps 2 and 3, the Run button and Run info. */
+/** Steps 2 and 3, Run info, and the Run buttons pinned to the bottom of the panel or sheet. */
 export function SetupFields(p: SetupProps) {
   const kind = sourceKind(p.source)
   const result = p.run.result
@@ -160,7 +160,7 @@ export function SetupFields(p: SetupProps) {
         {...p.metaOptions}
       />
 
-      {p.batch ? (
+      {p.batch && (
         <button
           type="button"
           className="btn primary"
@@ -170,15 +170,6 @@ export function SetupFields(p: SetupProps) {
         >
           Run {p.batch.count || ''} B-scan{p.batch.count === 1 ? '' : 's'}
         </button>
-      ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-          <RunButtons steps={p.steps} run={p.run} />
-          {p.rerun?.changed && (
-            <button type="button" className="linkbtn" style={{ alignSelf: 'flex-start' }} onClick={p.rerun.onReset}>
-              Reset
-            </button>
-          )}
-        </div>
       )}
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8, paddingTop: 12, borderTop: '1px solid var(--border)', fontSize: 12 }}>
@@ -204,6 +195,18 @@ export function SetupFields(p: SetupProps) {
           </div>
         )}
       </div>
+
+      {/* Last in the panel and pinned to its bottom while the rest scrolls (.run-footer). */}
+      {!p.batch && (
+        <div className="run-footer">
+          <RunButtons steps={p.steps} run={p.run} />
+          {p.rerun?.changed && (
+            <button type="button" className="linkbtn" style={{ alignSelf: 'flex-start' }} onClick={p.rerun.onReset}>
+              Reset
+            </button>
+          )}
+        </div>
+      )}
     </>
   )
 }

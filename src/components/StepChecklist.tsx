@@ -44,9 +44,6 @@ const LABELS: Record<StepName, string> = {
   gain: 'Gain',
 }
 
-/** The API's warning when SEC is the gain method (WARN_SEC). */
-const SEC_WARNING = 'The detector was trained on AGC-style images; SEC was validated on few scenes.'
-
 const NEEDS_API = 'step choice needs API 2.0'
 const DETECTOR_HINT = 'switch to Full to choose steps'
 
@@ -144,7 +141,7 @@ function GainToggle({ control }: { control: StepsControl }) {
   }
   return (
     <div className="seg" role="group" aria-label="Gain method" style={{ marginLeft: 'auto', opacity: gainOn ? 1 : 0.45 }}>
-      {(['agc', 'sec'] as const).map((g) => (
+      {(['sec', 'agc'] as const).map((g) => (
         <button key={g} type="button" disabled={!gainOn} className={control.choice.gain === g ? 'on' : ''} aria-pressed={control.choice.gain === g} onClick={() => setGain(g)}>
           {g === 'agc' ? 'AGC' : 'SEC'}
         </button>
@@ -174,11 +171,6 @@ function GainDetail({ control }: { control: StepsControl }) {
             Attenuation ≈ 1.69 × σ (mS/m) / √εr
           </p>
         </div>
-      )}
-      {sec && gainOn && (
-        <p role="alert" className="warn" style={{ marginLeft: 28 }}>
-          {SEC_WARNING}
-        </p>
       )}
     </>
   )

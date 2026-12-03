@@ -131,7 +131,9 @@ describe('StepChecklist', () => {
     act(() => gainButton('SEC').click())
     expect(host.textContent).toContain('undoes geometric spreading and soil attenuation with one gain curve for all traces; relative amplitudes are kept')
     expect(host.textContent).toContain('Attenuation ≈ 1.69 × σ (mS/m) / √εr')
-    expect(host.textContent).toContain('The detector was trained on AGC-style images; SEC was validated on few scenes.')
+    // No disclaimer under SEC (the API's old sentence, or any alert).
+    expect(host.textContent).not.toContain('trained on AGC-style images')
+    expect(host.querySelector('[role="alert"]')).toBeNull()
     const attenuation = host.querySelector<HTMLInputElement>('input[aria-label="SEC attenuation (dB/m)"]')!
     const maxGain = host.querySelector<HTMLInputElement>('input[aria-label="SEC max gain (dB)"]')!
     const power = host.querySelector<HTMLInputElement>('input[aria-label="SEC power"]')!
@@ -145,5 +147,12 @@ describe('StepChecklist', () => {
     expect(power.disabled).toBe(true)
     expect([attenuation.value, maxGain.value, power.value]).toEqual(['2', '60', '1'])
     expect(host.textContent).not.toContain('The detector was trained on AGC-style images')
+  })
+
+  it('puts SEC left and AGC right in the gain toggle, and marks the choice', () => {
+    render({ choice: { ...DEFAULT_STEP_CHOICE, enabled: [...DEFAULT_STEP_CHOICE.enabled], gain: 'sec' } })
+    const buttons = [...host.querySelectorAll<HTMLButtonElement>('[aria-label="Gain method"] button')]
+    expect(buttons.map((b) => b.textContent)).toEqual(['SEC', 'AGC'])
+    expect(buttons.map((b) => b.getAttribute('aria-pressed'))).toEqual(['true', 'false'])
   })
 })

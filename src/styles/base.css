@@ -53,6 +53,15 @@ a.btn:hover { color: var(--text); }
 .btn.primary:disabled:hover, .btn.signin[aria-disabled="true"]:hover { opacity: .55; }
 .run-buttons { display: flex; flex-direction: column; gap: 8px; }
 .run-buttons.inline { flex-direction: row; flex-wrap: wrap; }
+/* Run buttons and Reset at the bottom of the setup panel (and phone sheet): they stay in view
+   while the rest scrolls. The negative margins take the footer over the panel's own padding,
+   so nothing shows through around or below it. */
+.run-footer {
+  --foot-l: var(--panel-x); --foot-r: var(--panel-x); --foot-y: var(--panel-y);
+  position: sticky; bottom: calc(-1 * var(--foot-y)); z-index: 1; display: flex; flex-direction: column; gap: 6px;
+  margin: 0 calc(-1 * var(--foot-r)) calc(-1 * var(--foot-y)) calc(-1 * var(--foot-l)); padding: 12px var(--foot-r) var(--foot-y) var(--foot-l);
+  background: var(--side); border-top: 1px solid var(--border);
+}
 .btn.sm { min-height: 32px; padding: 0 10px; font-size: 13px; }
 .icon { width: 36px; padding: 0; }
 
@@ -473,6 +482,9 @@ input[type=range] { accent-color: var(--accent); width: 160px; }
   min-height: 0; display: flex; flex-direction: column; gap: 20px;
   padding: 4px max(16px, env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
 }
+.sheet-body .run-footer {
+  --foot-l: max(16px, env(safe-area-inset-left)); --foot-r: max(16px, env(safe-area-inset-right)); --foot-y: calc(16px + env(safe-area-inset-bottom));
+}
 
 @media (prefers-reduced-motion: no-preference) {
   .drawer[open] { animation: drawer-in .22s ease-out; }
@@ -520,6 +532,37 @@ input[type=range] { accent-color: var(--accent); width: 160px; }
 }
 .action-bar .btn { min-height: 48px; }
 .action-bar .grow { flex: 1; }
+
+/* Phones: bottom navigation (added). A floating pill over the page; the action bar sits right
+   above it, and the page leaves room for both. Dialogs and the setup sheet (top layer) cover it. */
+.layout-phone { --bnav-h: 64px; --bnav-space: calc(var(--bnav-h) + 20px + env(safe-area-inset-bottom)); }
+.layout-phone .main { padding-bottom: var(--bnav-space); }
+/* With an action bar, its background runs down behind the pill: the bar's buttons sit right above
+   the nav, and no page content shows between or under them. */
+.layout-phone .main:has(> .action-bar) { padding-bottom: 0; }
+.layout-phone .action-bar { padding-bottom: calc(var(--bnav-space) + 2px); }
+.bottom-nav {
+  position: fixed; z-index: 6; left: max(12px, env(safe-area-inset-left)); right: max(12px, env(safe-area-inset-right));
+  bottom: calc(12px + env(safe-area-inset-bottom)); height: var(--bnav-h, 64px);
+  display: flex; gap: 4px; padding: 6px; border-radius: 999px;
+  background: var(--surface); border: 1px solid var(--border); box-shadow: 0 8px 24px rgba(0, 20, 30, .22);
+}
+.bnav-item {
+  flex: 1 1 0; min-width: 0; min-height: 44px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  padding: 0 4px; border: 0; border-radius: 999px; background: transparent; color: var(--muted);
+  font: inherit; font-size: 12px; font-weight: 600; line-height: 1.15; cursor: pointer; transition: background-color .15s;
+}
+.bnav-item.on { background: var(--sel); color: var(--text); }
+.bnav-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.bnav-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) { .bnav-item { transition: none; } }
+
+/* Phones: Samples, Projects and Analyses as pages (added) */
+.nav-page { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.nav-page-head { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.nav-page-head h2 { font-size: 20px; font-weight: 700; }
+.nav-page-list { display: flex; flex-direction: column; gap: 4px; }
+.topbar-brand { display: inline-flex; align-items: center; gap: 8px; margin: 0 0 0 10px; font-size: 16px; font-weight: 700; }
 
 /* Phones and tablets: touch sizes (at least 44 x 44 px) and no hover-only controls. */
 @media (max-width: 1024px) {

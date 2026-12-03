@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, buildRunForm, getSamples, processingFields, supportsCircles } from './api'
+import { ApiError, buildRunForm, defaultGain, getSamples, processingFields, supportsCircles } from './api'
 import { DEFAULT_STEP_CHOICE, type StepChoice } from './types'
 
 describe('supportsCircles (api_version from /health)', () => {
@@ -22,9 +22,9 @@ function choice(extra: Partial<StepChoice> = {}): StepChoice {
   return { ...DEFAULT_STEP_CHOICE, enabled: [...DEFAULT_STEP_CHOICE.enabled], ...extra }
 }
 
-describe('processing form fields', () => {
+describe('processing form fields (API 2.0 / 2.1: AGC is the default)', () => {
   it('sends no steps field when every step is ticked and gain is AGC', () => {
-    expect(processingFields(choice(), 'gprmax', 'full', true)).toEqual({})
+    expect(processingFields(choice(), 'gprmax', 'full', '2.1.0')).toEqual({})
     const form = buildRunForm({ file, mode: 'full', metadata: {} })
     expect(form.get('steps')).toBeNull()
     expect(form.get('gain_method')).toBeNull()
@@ -32,14 +32,14 @@ describe('processing form fields', () => {
   })
 
   it('sends only the enabled steps, in run order', () => {
-    const fields = processingFields(choice({ enabled: ['gain', 'time_zero', 'bandpass'] }), 'gprmax', 'full', true)
+    const fields = processingFields(choice({ enabled: ['gain', 'time_zero', 'bandpass'] }), 'gprmax', 'full', '2.1.0')
     expect(fields.steps).toEqual(['time_zero', 'bandpass', 'gain'])
     expect(fields.gain_method).toBeUndefined()
     expect(buildRunForm({ file, mode: 'full', metadata: {}, ...fields }).get('steps')).toBe('["time_zero","bandpass","gain"]')
   })
 
   it('sends the SEC values only when SEC is selected and Gain stays ticked', () => {
-    const sec = processingFields(choice({ gain: 'sec', sec_attenuation_db_m: '3.5' }), 'gprmax', 'full', true)
+    const sec = processingFields(choice({ gain: 'sec', sec_attenuation_db_m: '3.5' }), 'gprmax', 'full', '2.1.0')
     expect(sec.steps).toBeUndefined()
     expect(sec).toMatchObject({ gain_method: 'sec', sec_attenuation_db_m: 3.5, sec_max_gain_db: 60, sec_power: 1 })
     const form = buildRunForm({ file, mode: 'full', metadata: {}, ...sec })
@@ -49,7 +49,7 @@ describe('processing form fields', () => {
     expect(form.get('sec_max_gain_db')).toBe('60')
     expect(form.get('sec_power')).toBe('1')
 
-    const gainOff = processingFields(choice({ gain: 'sec', enabled: ['time_zero', 'dewow', 'background', 'bandpass'] }), 'gprmax', 'full', true)
+    const gainOff = processingFields(choice({ gain: 'sec', enabled: ['time_zero', 'dewow', 'background', 'bandpass'] }), 'gprmax', 'full', '2.1.0')
     expect(gainOff.steps).toEqual(['time_zero', 'dewow', 'background', 'bandpass'])
     expect(gainOff.gain_method).toBeUndefined()
     expect(gainOff.sec_attenuation_db_m).toBeUndefined()
@@ -63,10 +63,66 @@ describe('processing form fields', () => {
   })
 
   it('sends nothing for detector mode, an API 1.1 backend, and an image with its other steps on', () => {
-    expect(processingFields(choice({ enabled: ['dewow'] }), 'gprmax', 'detector', true)).toEqual({})
-    expect(processingFields(choice({ enabled: ['dewow'] }), 'gprmax', 'full', false)).toEqual({})
-    expect(processingFields(choice(), 'image', 'full', true)).toEqual({})
-    expect(processingFields(choice({ enabled: ['time_zero', 'dewow', 'gain'] }), 'image', 'full', true).steps).toEqual(['dewow', 'gain'])
+    expect(processingFields(choice({ enabled: ['dewow'] }), 'gprmax', 'detector', '2.1.0')).toEqual({})
+    expect(processingFields(choice({ enabled: ['dewow'] }), 'gprmax', 'full', '1.1.1')).toEqual({})
+    expect(processingFields(choice(), 'image', 'full', '2.1.0')).toEqual({})
+    expect(processingFields(choice({ enabled: ['time_zero', 'dewow', 'gain'] }), 'image', 'full', '2.1.0').steps).toEqual(['dewow', 'gain'])
+  })
+})
+
+describe('defaultGain (the server default in full mode)', () => {
+  it('is SEC for raw records and AGC for images on API 2.2', () => {
+    expect(defaultGain('gprmax', '2.2.0')).toBe('sec')
+    expect(defaultGain('field', '2.2.0')).toBe('sec')
+    expect(defaultGain('gprmax', '3.0.0')).toBe('sec')
+    expect(defaultGain('image', '2.2.0')).toBe('agc')
+  })
+
+  it('is AGC on older or unknown APIs and without an input', () => {
+    for (const v of ['2.1.0', '2.0.0', '1.1.1', null, undefined, '']) expect(defaultGain('gprmax', v)).toBe('agc')
+    expect(defaultGain(null, '2.2.0')).toBe('agc')
+  })
+})
+
+describe('processing form fields (API 2.2: SEC is the default for raw records)', () => {
+  const v = '2.2.0'
+
+  it("sends nothing for a raw record with SEC and the server's SEC numbers", () => {
+    for (const kind of ['gprmax', 'field'] as const) {
+      expect(processingFields(choice({ gain: 'sec' }), kind, 'full', v)).toEqual({})
+      // Blank or out-of-range numbers fall back to the server's, so they match too.
+      expect(processingFields(choice({ gain: 'sec', sec_attenuation_db_m: ' ', sec_power: '9' }), kind, 'full', v)).toEqual({})
+    }
+    const form = buildRunForm({ sampleId: 'gprmax-400', mode: 'full', metadata: {}, ...processingFields(choice({ gain: 'sec' }), 'gprmax', 'full', v) })
+    expect(form.get('gain_method')).toBeNull()
+    expect(form.get('steps')).toBeNull()
+  })
+
+  it('sends gain_method=agc (and no SEC numbers) for a raw record with AGC', () => {
+    const agc = processingFields(choice({ gain: 'agc' }), 'gprmax', 'full', v)
+    expect(agc).toEqual({ gain_method: 'agc' })
+    const form = buildRunForm({ file, mode: 'full', metadata: {}, ...agc })
+    expect(form.get('gain_method')).toBe('agc')
+    expect(form.get('sec_attenuation_db_m')).toBeNull()
+    expect(form.get('sec_max_gain_db')).toBeNull()
+    expect(form.get('sec_power')).toBeNull()
+  })
+
+  it("sends SEC with its numbers on a raw record once a number differs from the server's", () => {
+    const sec = processingFields(choice({ gain: 'sec', sec_max_gain_db: '40' }), 'gprmax', 'full', v)
+    expect(sec).toEqual({ gain_method: 'sec', sec_attenuation_db_m: 2, sec_max_gain_db: 40, sec_power: 1 })
+    expect(buildRunForm({ file, mode: 'full', metadata: {}, ...sec }).get('sec_max_gain_db')).toBe('40')
+  })
+
+  it('sends nothing for an image with AGC, and SEC with its numbers for an image with SEC', () => {
+    expect(processingFields(choice({ gain: 'agc' }), 'image', 'full', v)).toEqual({})
+    expect(processingFields(choice({ gain: 'sec' }), 'image', 'full', v)).toEqual({ gain_method: 'sec', sec_attenuation_db_m: 2, sec_max_gain_db: 60, sec_power: 1 })
+  })
+
+  it('sends no gain_method when Gain is unticked, and nothing in detector mode', () => {
+    const off = processingFields(choice({ gain: 'agc', enabled: ['time_zero', 'dewow', 'background', 'bandpass'] }), 'gprmax', 'full', v)
+    expect(off).toEqual({ steps: ['time_zero', 'dewow', 'background', 'bandpass'] })
+    expect(processingFields(choice({ gain: 'agc' }), 'gprmax', 'detector', v)).toEqual({})
   })
 })
 

@@ -55,10 +55,11 @@
   Disabled on an older API ("older API"), when εr, spacing or the time
   window is missing, or when no detection above the threshold has a circle.
 - Step checkboxes under the processing mode: Time zero, Dewow, Background
-  removal, Band-pass, and Gain (AGC or SEC; SEC asks for attenuation, max
+  removal, Band-pass, and Gain (SEC or AGC; SEC asks for attenuation, max
   gain and power). They live in the right panel only (phones: the setup
-  sheet), not under the stage tabs. On by default. A choice other than the
-  server default is sent to API 2.0. On 1.1 the list is disabled ("step
+  sheet), not under the stage tabs. On by default. The gain starts at the
+  API's default for the input. A choice other than the server default is
+  sent to API 2.0. On 1.1 the list is disabled ("step
   choice needs API 2.0"). In detector mode it is disabled ("switch to Full
   to choose steps"). Time zero is off for an image.
 - *Migrate after detection*, on by default, under the steps. Leaving it on
@@ -105,6 +106,21 @@
 - Run notes appear below the radargram and the detections table instead of
   above them.
 - The right panel toggle is also on the home screen.
+- Phones: bottom navigation (Home, Samples, Projects, Analyses) instead of
+  the side menu drawer.
+- The default gain follows the API: with API 2.2, SEC for raw records
+  (gprMax, field data) and AGC for images; AGC on older APIs. A new setup,
+  a picked sample and an analysis saved without steps start with it; a new
+  upload resets it unless you picked one. A saved analysis keeps the gain
+  it ran with. Only a gain other than the default is sent (`gain_method=agc`
+  for a raw record on 2.2), so a sample run with its default setup still
+  gets the stored result.
+- SEC is left of AGC in the gain toggle. The SEC note under the gain ("The
+  detector was trained on AGC-style images…") is gone.
+- The Run buttons (and *Reset*) stay at the bottom of the right panel and
+  of the phone setup sheet while the rest scrolls; *Run info* is above them.
+- A blank SEC field is sent as the API's value (2 dB/m, 60 dB, power 1),
+  not as 0.
 - Metadata ranges match GPRadar-API (`app/axes.py`): frequency 10–3000 MHz,
   time window 1–5000 ns, trace spacing 0.001–5 m, velocity 0.01–0.3 m/ns
   (the UI used to accept values the API then rejected).
