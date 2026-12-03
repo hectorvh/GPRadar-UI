@@ -166,8 +166,8 @@ The tabs follow the pipeline:
    radius and fit.
 
 The sidebar chooses *Full pipeline* or *Detector only*, then the step
-checkboxes (Time zero, Dewow, Background removal, Band-pass, Gain as AGC or
-SEC) and *Migrate after detection*. Metadata is frequency, time window and
+checkboxes (Time zero, Dewow, Background removal, Band-pass, Gain as SEC or
+AGC) and *Migrate after detection*. Metadata is frequency, time window and
 trace spacing. With API 2.0 it also switches between permittivity εr and
 velocity (edit one and the other is derived) and sets the antenna offset.
 Each value is badged *file*, *you*, *sample* or *default*. A project batch

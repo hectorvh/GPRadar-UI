@@ -489,11 +489,19 @@ describe('phones: bottom navigation', () => {
     expect(document.querySelector('nav[aria-label="Samples and projects"]')).toBeNull()
   })
 
-  it('Settings is a gear in the top bar', async () => {
+  it('Settings is a gear in the top bar; Sign in is reachable from it', async () => {
     const gear = document.querySelector<HTMLButtonElement>('header button[aria-label="Settings"]')
     expect(gear).not.toBeNull()
     await act(async () => gear!.click())
-    expect(document.querySelector('dialog[open]')).not.toBeNull()
+    const settings = document.querySelector('dialog[open]')!
+    expect(settings.textContent).toContain('Account')
+    const signIn = [...settings.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'Sign in')!
+    await act(async () => signIn.click())
+    // The sign-in dialog replaces Settings.
+    const open = [...document.querySelectorAll('dialog[open]')]
+    expect(open).toHaveLength(1)
+    expect(open[0].textContent).not.toContain('Processing modes')
+    expect(open[0].querySelector('input[type="email"], input[autocomplete="email"], input[type="password"]')).not.toBeNull()
   })
 
   it('each item opens its page, with the section title as heading; Home goes back', async () => {

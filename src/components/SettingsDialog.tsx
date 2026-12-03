@@ -11,6 +11,10 @@ interface Props {
   onChange: (s: Settings) => void
   /** null = guest: nothing to delete. */
   account: Account | null
+  /** Opens the sign-in dialog (the same as the link under the Analyses list). */
+  onSignIn: () => void
+  /** Signs the account out. Not passed while accounts do not exist (lib/auth has no sign-out yet). */
+  onSignOut?: () => void
 }
 
 const MODES: { mode: Mode; label: string; hint: string }[] = [
@@ -19,7 +23,7 @@ const MODES: { mode: Mode; label: string; hint: string }[] = [
 ]
 
 /** Preferences (saved in this browser) and the account Danger Zone. */
-export function SettingsDialog({ open, onClose, settings, onChange, account }: Props) {
+export function SettingsDialog({ open, onClose, settings, onChange, account, onSignIn, onSignOut }: Props) {
   const [confirming, setConfirming] = useState(false)
   const [typed, setTyped] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -82,6 +86,34 @@ export function SettingsDialog({ open, onClose, settings, onChange, account }: P
 
   return (
     <Dialog open={open} onClose={close} title="Settings" width={460} fullOnPhone>
+      <section className="settings-group" aria-labelledby={`${id}-account`}>
+        <h3 id={`${id}-account`} className="sec-title" style={{ margin: 0 }}>
+          Account
+        </h3>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          <span style={{ flex: 1, minWidth: 0, fontSize: 13 }}>
+            {account ? (
+              <>
+                Signed in as <strong>{account.email}</strong>
+              </>
+            ) : (
+              <span style={{ color: 'var(--muted)' }}>You are using GPRadar as a guest</span>
+            )}
+          </span>
+          {account
+            ? onSignOut && (
+                <button type="button" className="btn" onClick={onSignOut}>
+                  Sign out
+                </button>
+              )
+            : (
+                <button type="button" className="btn" aria-haspopup="dialog" onClick={onSignIn}>
+                  Sign in
+                </button>
+              )}
+        </div>
+      </section>
+
       <fieldset className="settings-group">
         <legend className="sec-title">Display</legend>
         <label className="check">
@@ -92,7 +124,7 @@ export function SettingsDialog({ open, onClose, settings, onChange, account }: P
           />
           <span>
             <span className="check-label">View samples</span>
-            <span className="check-hint">Show the bundled samples in the side menu and on the first screen</span>
+            <span className="check-hint">Show the Samples section in the side menu or the bottom navigation, and the samples on the home screen</span>
           </span>
         </label>
       </fieldset>

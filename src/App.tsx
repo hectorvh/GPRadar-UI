@@ -1444,10 +1444,14 @@ export default function App() {
       <InfoDialog open={dialog === 'info'} onClose={() => setDialog(null)} />
       <SettingsDialog
         open={dialog === 'settings'}
-        onClose={() => setDialog(null)}
+        // Closing fires the dialog's close event after Sign in already opened the next dialog: only
+        // clear the dialog while Settings is still the one open.
+        onClose={() => setDialog((d) => (d === 'settings' ? null : d))}
         settings={settings}
         onChange={updateSettings}
         account={currentAccount()}
+        // Same as the link under the Analyses list: the sign-in dialog takes the Settings dialog's place.
+        onSignIn={() => setDialog('auth')}
       />
     </div>
     </PipeTabProvider>

@@ -1,10 +1,13 @@
 import { LINKS } from '../lib/links'
 import { Dialog } from './Dialog'
-import { LogoIcon } from './icons'
+import { LogoIcon, WarnIcon } from './icons'
 
 const ext = { target: '_blank', rel: 'noopener noreferrer' } as const
 
-/** About, licences and data credits. Opened from the info button in the top bar. */
+/**
+ * About, licences, data credits and the prototype's limits (the same note the side menu has;
+ * phones have no side menu). Opened from the info button in the top bar.
+ */
 export function InfoDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   return (
     <Dialog open={open} onClose={onClose} title="About GPRadar" width={480} fullOnPhone>
@@ -52,6 +55,25 @@ export function InfoDialog({ open, onClose }: { open: boolean; onClose: () => vo
           , CC BY 4.0. Synthetic samples simulated with gprMax (Warren et al. 2016).
         </p>
       </div>
+      <section className="info-block" aria-labelledby="info-limits">
+        <p className="sec-title" id="info-limits">
+          Research prototype
+        </p>
+        <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
+          <WarnIcon />
+          <p style={{ margin: 0 }}>
+            <strong>Research prototype.</strong> Detections can be missed or wrong. In tests it found about 90% of buried utilities and 50% of
+            voids*
+          </p>
+        </div>
+        <p className="sec-title">Limitations</p>
+        <p>
+          * Locked test set of 83 real scans from the Mendeley dataset (Mojahid et al. 2025), confidence ≥ 0.25, IoU 0.5: recall 0.90 for
+          utilities and 0.51 for voids, about 0.55 false boxes per scan (mean of three training seeds); mAP@0.5 of the shipped model 0.79.
+          The model was trained on real Mendeley scans only, so accuracy drops on data unlike them (other antennas, soils, processing), and
+          depths assume a single constant velocity. Verify results independently.
+        </p>
+      </section>
     </Dialog>
   )
 }
