@@ -82,15 +82,14 @@ detections by confidence and export them as CSV or as an annotated PNG.
 - **Steps 1 to 3.** *1 · Input B-Scan* (drop or browse: raw `.out` / `.h5`,
   or PNG / JPG) sits in the main column: on Home, above the viewer once a
   file or sample is chosen, and in a project's New analysis (several files).
-  The right panel holds only *2 · Processing* (*Full pipeline* for raw
-  records, *Detector only* for processed images) and *3 · Metadata*
-  (frequency, time window, trace spacing, velocity), the Run button and Run
-  info. The right panel is shown only while setting up or running an
-  analysis: it is hidden in the project window and once a result is on
-  screen (its toggle in the top bar goes too).
-- **Viewer.** Raw / Processed tabs, a confidence slider, and axes in time,
-  distance and approximate depth when the metadata allows. Click a box or a
-  table row to highlight the same detection in both.
+  The right panel holds *2 · Processing* and *3 · Metadata*, the Run button
+  and Run info, and it stays open while a result is shown. See
+  [Analysis view](#analysis-view) for the step checkboxes and the six tabs.
+  In the project window the same panel sets the mode and metadata for the
+  next B-scans.
+- **Viewer.** Six stage tabs over the radargram. See
+  [Analysis view](#analysis-view). On Detections, click a box or a table row
+  to highlight the same detection in both.
 - **About (ⓘ in the top bar).** Licences, source code links (MIT UI,
   AGPL-3.0 API), the model and the data credits. This replaces the old page
   footer; the AGPL source link must stay in it.
@@ -146,6 +145,39 @@ It is a static Vite + React + TypeScript app with no backend of its own.
 
 > **Prototype.** Detections can be missed or wrong, and depths are
 > approximate. Do not rely on them for excavation or engineering decisions.
+
+## Analysis view
+
+The analysis screen is the radargram and the setup sidebar. On a desktop
+the sidebar is the right panel. On a phone it opens from the bottom bar.
+
+The tabs follow the pipeline:
+
+1. **Input.** The B-scan as uploaded.
+2. **Preprocessing.** The processed radargram. Full pipeline only; the tab
+   is disabled in detector mode.
+3. **Detections.** Boxes, the confidence slider, and the table (cards on a
+   phone).
+4. **Migration.** The migrated image on a depth axis, with faint boxes and
+   markers at the circle tops and the migrated foci.
+5. **Depth.** The processed image with a depth axis. 1:1 scale is on when
+   distance is in metres.
+6. **Pipe location.** The fitted circles, and a table of position, depth,
+   radius and fit.
+
+The sidebar chooses *Full pipeline* or *Detector only*, then the step
+checkboxes (Time zero, Dewow, Background removal, Band-pass, Gain as AGC or
+SEC) and *Migrate after detection*. Metadata is frequency, time window and
+trace spacing. With API 2.0 it also switches between permittivity εr and
+velocity (edit one and the other is derived) and sets the antenna offset.
+Each value is badged *file*, *you*, *sample* or *default*. A project batch
+does not show the checkboxes; it keeps the server's default steps.
+
+Migration, Depth, Pipe location, the step checkboxes, circles and the εr /
+offset fields need **GPRadar-API 2.0**. A 1.1 backend still runs detection:
+those controls are disabled, and a tab stays closed when the response has
+nothing to draw there. A sample's stored result (shown as soon as you pick
+it) needs API 2.1.
 
 ## How to run
 

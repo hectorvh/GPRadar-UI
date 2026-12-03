@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.3.0 (Unreleased)
+## 1.3.0 (2026-12-03)
 
 ### Added
 - Stage tabs above the radargram, in pipeline order: *Input* (the image as
@@ -33,6 +33,42 @@
   added to the project, and *Add B-scans*.
 - **+** in Samples: add more samples from the GPRadar repository, each with a
   stored result.
+- *Migration* tab, between Detections and Depth. The migrated image on the
+  depth axis, at 1:1 when distance is in metres, with faint detection boxes
+  and markers at the circle tops and the migrated foci. A note on how to
+  read leftover hyperbolas, and a table of circle top, focus and distance
+  (over 0.1 m is marked "check εr"). The tab opens when the API returned a
+  migrated image. Otherwise it stays in place, disabled, with the server's
+  "migration skipped" warning, or "Migration was not run".
+- *Depth* tab. The processed image with a depth axis. 1:1 scale is on when
+  the x axis is metres; *Show detections* is off. Disabled, with "Needs the
+  time window (and trace spacing for metres)", when the run has no depth
+  axis. The caption gives the velocity and the εr it implies.
+- *Pipe location* tab, last. Fitted circles on the depth view, and a table
+  of position, top and centre depth, radius, fit, fitted εr and status.
+  Disabled on an older API ("older API"), when εr, spacing or the time
+  window is missing, or when no detection above the threshold has a circle.
+- Step checkboxes under the processing mode: Time zero, Dewow, Background
+  removal, Band-pass, and Gain (AGC or SEC; SEC asks for attenuation, max
+  gain and power). On by default. A choice other than the server default is
+  sent to API 2.0. On 1.1 the list is disabled ("step choice needs API
+  2.0"). In detector mode it is disabled ("switch to Full to choose
+  steps"). Time zero is off for an image.
+- *Migrate after detection*, on by default, under the steps. Leaving it on
+  omits the field, so the server default and a stored sample still match;
+  turning it off sends `migrate=false`. Hidden for a project batch. Disabled
+  for an image in detector mode, and on API 1.1 ("migration needs API 2.0").
+- Metadata on API 2.0: a switch between permittivity εr and velocity (edit
+  one, the other is derived) and the antenna offset (Tx–Rx, metres). A
+  bundled sample's values show a *sample* badge, and its note from the
+  manifest. On 1.1 the form keeps the four original fields.
+- Exports include the circles. The CSV adds εr, the antenna offset, the
+  circle (position, depths, radius, fit, fitted εr, status), the steps that
+  ran, the gain method (and the SEC values when SEC was used), whether
+  migration ran, and the migrated focus. Empty cells when a detection has
+  no circle. The annotated PNG is the tab on screen, with that tab's axes
+  and overlay. A project zip adds `pipes.csv` (every circle, with the
+  analysis name) beside each analysis CSV.
 
 ### Changed
 - Picking a sample shows its stored result at once (API 2.1); edit the setup
