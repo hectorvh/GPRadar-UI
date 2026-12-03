@@ -36,6 +36,11 @@ interface SetupProps {
     /** Back to the shown result's mode and values. */
     onReset: () => void
   } | null
+  /** Migrate after detection. On by default. A project batch does not show this. */
+  migrate?: boolean
+  onMigrate?: (on: boolean) => void
+  /** False on API 1.1: the checkbox is disabled and the field is not sent. */
+  migrateApi?: boolean
   /** Set in a project's New analysis: several B-scans, one setup for all. */
   batch?: {
     count: number
@@ -103,6 +108,28 @@ function ProjectSetup(p: SetupProps & { onAdd: () => void }) {
   )
 }
 
+/** "Migrate after detection", under the step checklist. Off for a project batch. */
+function MigrateChoice(p: SetupProps & { kind: InputKind | null }) {
+  const kind = p.kind ?? p.run.result?.input.kind ?? null
+  const imageDetector = p.mode === 'detector' && kind === 'image'
+  const locked = p.migrateApi === false || imageDetector
+  const hint = p.migrateApi === false ? 'migration needs API 2.0' : 'Images are not migrated in detector mode'
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+      <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
+        <input
+          type="checkbox"
+          checked={p.migrate !== false}
+          disabled={locked}
+          onChange={(e) => p.onMigrate?.(e.target.checked)}
+        />
+        Migrate after detection
+      </label>
+      {locked && <p style={{ margin: 0, fontSize: 12, color: 'var(--muted)' }}>{hint}</p>}
+    </div>
+  )
+}
+
 /** Steps 2 and 3, the Run button and Run info. */
 export function SetupFields(p: SetupProps) {
   const kind = sourceKind(p.source)
@@ -118,8 +145,9 @@ export function SetupFields(p: SetupProps) {
             Applies to every selected B-scan{p.batch.kind === null && p.batch.count > 1 ? ' (they mix images and raw records)' : ''}
           </p>
         )}
-        {/* One analysis only. A project batch still uses the server's default steps. */}
+        {/* One analysis only. A project batch still uses the server's default steps and migration. */}
         {!p.batch && <StepsSlot />}
+        {!p.batch && <MigrateChoice {...p} kind={kind} />}
       </div>
 
       <MetadataForm

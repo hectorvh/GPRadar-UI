@@ -1,10 +1,10 @@
-import { useRef, type KeyboardEvent } from 'react'
+import { createContext, useContext, useRef, type KeyboardEvent, type ReactNode } from 'react'
 import { useBreakpoint } from '../hooks/useBreakpoint'
 import { StepsSlot } from './StepChecklist'
 
 /**
- * Pipeline stages of a run, in tab order. Input, Preprocessing, Detections and Depth
- * are shown; migration and pipes are added later (the type already has them).
+ * Pipeline stages of a run, in tab order: Input, Preprocessing, Detections,
+ * Migration, Depth, then Pipe location.
  */
 export type Stage = 'input' | 'preprocessing' | 'detections' | 'migration' | 'depth' | 'pipes'
 
@@ -13,8 +13,37 @@ const TABS: { stage: Stage; label: string }[] = [
   { stage: 'input', label: 'Input' },
   { stage: 'preprocessing', label: 'Preprocessing' },
   { stage: 'detections', label: 'Detections' },
+  { stage: 'migration', label: 'Migration' },
   { stage: 'depth', label: 'Depth' },
+  { stage: 'pipes', label: 'Pipe location' },
 ]
+
+/**
+ * Whether Pipe location can open, for the tab list inside the viewer. The viewer
+ * does not take a pipes prop; App provides this so the tab still enables there.
+ */
+interface PipeTabState {
+  enabled: boolean
+  reason: string
+}
+
+const PipeTabContext = createContext<PipeTabState>({ enabled: false, reason: 'older API' })
+
+export function PipeTabProvider({ enabled, reason, children }: { enabled: boolean; reason: string; children: ReactNode }) {
+  return <PipeTabContext.Provider value={{ enabled, reason }}>{children}</PipeTabContext.Provider>
+}
+
+/** Whether Migration can open. The pipe view's tab list reads this; the viewer passes the prop. */
+interface MigrationTabState {
+  enabled: boolean
+  reason: string
+}
+
+const MigrationTabContext = createContext<MigrationTabState>({ enabled: false, reason: 'Migration was not run' })
+
+export function MigrationTabProvider({ enabled, reason, children }: { enabled: boolean; reason: string; children: ReactNode }) {
+  return <MigrationTabContext.Provider value={{ enabled, reason }}>{children}</MigrationTabContext.Provider>
+}
 
 const PREPROCESSING_OFF = 'Preprocessing was not run (detector mode)'
 const DETECTIONS_OFF = 'Press Run detection to see the detections'
@@ -34,6 +63,18 @@ interface Props {
   detections?: boolean
   /** False when the run has no depth axis: the Depth tab stays in place but is disabled. */
   depth?: boolean
+  /**
+   * Pipe location. Omit it to use PipeTabProvider (the viewer does). False keeps the
+   * tab in place but disabled, with `pipesReason` as the tooltip.
+   */
+  pipes?: boolean
+  pipesReason?: string
+  /**
+   * Migration. Omit it to use MigrationTabProvider. False keeps the tab in place
+   * but disabled, with `migrationReason` (the server's warning) as the tooltip.
+   */
+  migration?: boolean
+  migrationReason?: string
   /** id of the tab panel the tabs control. */
   controls: string
 }
@@ -45,11 +86,33 @@ export const STAGE_TAB_ID = 'stage-tab-'
  * Tab list above the radargram: one tab per pipeline stage. Arrow keys move between the
  * enabled tabs (Home / End to the first / last) and select them, as in the ARIA tabs pattern.
  */
-export function StageTabs({ stage, onStage, preprocessing, detections = true, depth = false, controls }: Props) {
+export function StageTabs({
+  stage,
+  onStage,
+  preprocessing,
+  detections = true,
+  depth = false,
+  pipes,
+  pipesReason,
+  migration,
+  migrationReason,
+  controls,
+}: Props) {
   const refs = useRef(new Map<Stage, HTMLButtonElement>())
   const phone = useBreakpoint() === 'phone'
+  const pipeTab = useContext(PipeTabContext)
+  const pipesOn = pipes ?? pipeTab.enabled
+  const pipesTitle = pipesReason ?? pipeTab.reason
+  const migrationTab = useContext(MigrationTabContext)
+  const migrationOn = migration ?? migrationTab.enabled
+  const migrationTitle = migrationReason ?? migrationTab.reason
   const enabled = TABS.filter(
-    (t) => (t.stage !== 'preprocessing' || preprocessing) && (t.stage !== 'detections' || detections) && (t.stage !== 'depth' || depth),
+    (t) =>
+      (t.stage !== 'preprocessing' || preprocessing) &&
+      (t.stage !== 'detections' || detections) &&
+      (t.stage !== 'migration' || migrationOn) &&
+      (t.stage !== 'depth' || depth) &&
+      (t.stage !== 'pipes' || pipesOn),
   ).map((t) => t.stage)
 
   const go = (s: Stage) => {
@@ -91,7 +154,7 @@ export function StageTabs({ stage, onStage, preprocessing, detections = true, de
             // A disabled tab keeps its place in the order; aria-disabled (not the
             // disabled attribute) so the tooltip still shows on hover.
             aria-disabled={off || undefined}
-            title={off ? OFF_TITLE[s] : undefined}
+            title={off ? (s === 'pipes' ? pipesTitle || 'older API' : s === 'migration' ? migrationTitle || 'Migration was not run' : OFF_TITLE[s]) : undefined}
             tabIndex={on ? 0 : -1}
             onClick={() => !off && onStage(s)}
           >

@@ -3,7 +3,8 @@ import { ActionBar } from './components/ActionBar'
 import { AddSamplesDialog } from './components/AddSamplesDialog'
 import { AuthDialog } from './components/AuthDialog'
 import { BottomSheet } from './components/BottomSheet'
-import { DetectionCards } from './components/DetectionCards'
+import { PipeLocation } from './components/CircleOverlay'
+import { DetectionCards, PipeCards } from './components/DetectionCards'
 import { DetectionsTable } from './components/DetectionsTable'
 import { Dialog } from './components/Dialog'
 import { Drawer } from './components/Drawer'
@@ -25,7 +26,9 @@ import { SettingsDialog } from './components/SettingsDialog'
 import { StatusBanner } from './components/StatusBanner'
 import { TopBar } from './components/TopBar'
 import { UploadDrop } from './components/UploadDrop'
-import type { Stage } from './components/StageTabs'
+import { migrationChoice, migrationTabTitle } from './components/MigrationView'
+import { PipeTable, pipeTabReason } from './components/PipeTable'
+import { MigrationTabProvider, PipeTabProvider, type Stage } from './components/StageTabs'
 import { StepsProvider, type StepsControl } from './components/StepChecklist'
 import { Viewer } from './components/Viewer'
 import { useBackend, useSamples } from './hooks/useBackend'
@@ -111,8 +114,10 @@ export default function App() {
   const [meta, setMeta] = useState<MetaStrings>(EMPTY_META)
   const [metaOpen, setMetaOpen] = useState(true)
   /** Mode and metadata of the result on screen: the form is prefilled from it, and edits are compared to it. */
-  const [shownSetup, setShownSetup] = useState<{ mode: Mode; meta: ShownMeta; steps: StepChoice } | null>(null)
+  const [shownSetup, setShownSetup] = useState<{ mode: Mode; meta: ShownMeta; steps: StepChoice; migrate: boolean } | null>(null)
   const [stepChoice, setStepChoice] = useState<StepChoice>(() => copyStepChoice())
+  /** Migrate after detection. On by default; a ticked box is not sent (the server's own default). */
+  const [migrate, setMigrate] = useState(true)
   /** Which of εr and velocity the form edits and sends (API 2.0; the other is derived). */
   const [pair, setPair] = useState<PairField>('eps_r')
   const [sel, setSel] = useState<Selection | null>(null)
@@ -176,6 +181,11 @@ export default function App() {
 
   const result = projectViewId || draft ? null : run.result
   const shown = useMemo(() => (result ? filterByThreshold(result.detections, threshold) : []), [result, threshold])
+  // Null when Pipe location can open. The viewer reads the same answer through PipeTabProvider.
+  // A chosen Pipe location tab that can no longer open (the last circle dropped below
+  // the threshold, or the result has no depth axis) goes back to Detections.
+  const pipeReason = useMemo(() => pipeTabReason(backend.supportsCircles, result, shown), [backend.supportsCircles, result, shown])
+  if (stage === 'pipes' && pipeReason != null) setStage('detections')
   const topId = useMemo(
     () => result?.detections.reduce<Detection | null>((best, d) => (!best || d.confidence > best.confidence ? d : best), null)?.id ?? null,
     [result],
@@ -187,9 +197,11 @@ export default function App() {
   const showSetupOf = (r: RunResponse, m: Mode, stepsChoice: StepChoice = DEFAULT_STEP_CHOICE) => {
     const sm = shownMeta(r.metadata)
     const steps = copyStepChoice(stepsChoice)
-    setShownSetup({ mode: m, meta: sm, steps })
+    const asked = migrationChoice(r)
+    setShownSetup({ mode: m, meta: sm, steps, migrate: asked })
     setMeta(sm.strings)
     setStepChoice(steps)
+    setMigrate(asked)
     setMetaOpen(true)
   }
 
@@ -209,7 +221,7 @@ export default function App() {
     const typed = userMeta(meta, shownSetup?.meta ?? null)
     const strings = { ...sm.strings }
     for (const f of METADATA_FIELDS) if (typed[f].trim() !== '') strings[f] = typed[f]
-    setShownSetup({ mode: s.default_mode, meta: sm, steps: copyStepChoice() })
+    setShownSetup({ mode: s.default_mode, meta: sm, steps: copyStepChoice(), migrate: true })
     setMeta(strings)
     setMetaOpen(true)
   }
@@ -224,6 +236,7 @@ export default function App() {
     setSource(null)
     setMode('full')
     setStepChoice(copyStepChoice())
+    setMigrate(true)
     setName(null)
     setAnalysisId(null)
     setRenamingTitle(false)
@@ -264,10 +277,17 @@ export default function App() {
       setStage(runMode === 'full' ? 'preprocessing' : 'detections')
       const fields = processingFields(stepChoice, sourceKind(src), runMode, backend.supportsCircles)
       lastSetup.current = { mode: runMode, metadata: metaValues, steps: stepChoice }
-      const base = { mode: runMode, metadata: metaValues, ...fields }
+      // Ticked: omit migrate, so the server's default (and a stored sample) still match.
+      // Unticked: send false. API 1.1 never receives the field.
+      const base = {
+        mode: runMode,
+        metadata: metaValues,
+        ...fields,
+        ...(backend.supportsCircles && !migrate ? { migrate: false as const } : {}),
+      }
       run.run(src.type === 'sample' ? { ...base, sampleId: src.sample.id } : { ...base, file: src.file }, sourceKind(src))
     },
-    [metaInvalid, metaValues, run, settings, stepChoice, backend.supportsCircles],
+    [metaInvalid, metaValues, run, settings, stepChoice, migrate, backend.supportsCircles],
   )
 
   const pickSample = (s: Sample) => {
@@ -282,6 +302,7 @@ export default function App() {
     setSource(src)
     setMode(s.default_mode)
     setStepChoice(copyStepChoice())
+    setMigrate(true)
     setFileError(null)
     setChecking(false)
     run.reset()
@@ -342,6 +363,7 @@ export default function App() {
     setSource({ type: 'file', file, kind: v.kind })
     setMode(v.kind === 'image' ? 'detector' : 'full')
     setStepChoice(copyStepChoice())
+    setMigrate(true)
   }
 
   const analysisFrom = (
@@ -692,7 +714,10 @@ export default function App() {
   }, [source, busy, startRun, mode])
 
   // The setup differs from the result on screen (mode, a step or a metadata value): the result is stale.
-  const setupChanged = !!result && !!shownSetup && (mode !== shownSetup.mode || metaChanged(meta, shownSetup.meta) || !sameSteps(stepChoice, shownSetup.steps))
+  const setupChanged =
+    !!result &&
+    !!shownSetup &&
+    (mode !== shownSetup.mode || metaChanged(meta, shownSetup.meta) || !sameSteps(stepChoice, shownSetup.steps) || migrate !== shownSetup.migrate)
   const fullMode = allowedMode(mode, settings) === 'full'
   const stepsControl: StepsControl = useMemo(
     () => ({
@@ -937,6 +962,9 @@ export default function App() {
     steps,
     modelRevision: backend.health?.model.revision ?? null,
     shownMeta: shownSetup?.meta ?? null,
+    migrate,
+    onMigrate: setMigrate,
+    migrateApi: backend.supportsCircles,
     rerun:
       result && !busy && shownSetup
         ? {
@@ -945,6 +973,7 @@ export default function App() {
               setMeta(shownSetup.meta.strings)
               setMode(shownSetup.mode)
               setStepChoice(copyStepChoice(shownSetup.steps))
+              setMigrate(shownSetup.migrate)
             },
           }
         : null,
@@ -965,8 +994,13 @@ export default function App() {
     : null
   const deletingCount = deleting?.kind === 'project' && deleting.item && libOk ? analysesOf(libOk.analyses, deleting.item.id).length : 0
 
+  const showPipes = stage === 'pipes' && pipeReason == null && !!result
+  const pipeVelocity = result?.axes.depth?.velocity_m_ns ?? null
+
   return (
     <StepsProvider value={stepsControl}>
+    <MigrationTabProvider enabled={migrationTabTitle(result) == null} reason={migrationTabTitle(result) ?? ''}>
+    <PipeTabProvider enabled={pipeReason == null} reason={pipeReason ?? ''}>
     <div className={'app layout-' + bp}>
       {desktop && panels.leftOpen && (
         <>
@@ -1080,24 +1114,57 @@ export default function App() {
                 )}
                 {(busy || result || storedLoading) && (
                   <>
-                    <Viewer
-                      result={result}
-                      mode={mode}
-                      stage={stage}
-                      onStage={setStage}
-                      threshold={threshold}
-                      onThreshold={setThreshold}
-                      shown={shown}
-                      selectedId={selectedId}
-                      scrollToId={current?.from === 'row' ? current.id : null}
-                      onSelect={select('box')}
-                      placeholder={placeholder}
-                      busy={busy || storedLoading}
-                      onRun={null}
-                      canRun={canRun}
-                      detected={detected}
-                    />
-                    {!detected || storedLoading ? null : phone ? (
+                    {showPipes && result ? (
+                      <PipeLocation
+                        result={result}
+                        stage={stage}
+                        onStage={setStage}
+                        preprocessing={(result.mode ?? mode) === 'full'}
+                        detected={detected}
+                        depth={!!result.axes.depth}
+                        shown={shown}
+                        selectedId={selectedId}
+                        scrollToId={current?.from === 'row' ? current.id : null}
+                        onSelect={select('box')}
+                      />
+                    ) : (
+                      <Viewer
+                        result={result}
+                        mode={mode}
+                        stage={stage}
+                        onStage={setStage}
+                        threshold={threshold}
+                        onThreshold={setThreshold}
+                        shown={shown}
+                        selectedId={selectedId}
+                        scrollToId={current?.from === 'row' ? current.id : null}
+                        onSelect={select('box')}
+                        placeholder={placeholder}
+                        busy={busy || storedLoading}
+                        onRun={null}
+                        canRun={canRun}
+                        detected={detected}
+                      />
+                    )}
+                    {!detected || storedLoading ? null : showPipes ? (
+                      phone ? (
+                        <PipeCards
+                          shown={shown}
+                          depthVelocity_m_ns={pipeVelocity}
+                          selectedId={selectedId}
+                          scrollToId={current?.from === 'box' ? current.id : null}
+                          onSelect={select('row')}
+                        />
+                      ) : (
+                        <PipeTable
+                          shown={shown}
+                          depthVelocity_m_ns={pipeVelocity}
+                          selectedId={selectedId}
+                          scrollToId={current?.from === 'box' ? current.id : null}
+                          onSelect={select('row')}
+                        />
+                      )
+                    ) : phone ? (
                       <DetectionCards
                         shown={shown}
                         total={result ? result.detections.length : null}
@@ -1287,6 +1354,8 @@ export default function App() {
         account={currentAccount()}
       />
     </div>
+    </PipeTabProvider>
+    </MigrationTabProvider>
     </StepsProvider>
   )
 }

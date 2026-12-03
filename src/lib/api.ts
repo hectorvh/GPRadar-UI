@@ -123,6 +123,11 @@ export interface RunRequest {
   sec_attenuation_db_m?: number
   sec_max_gain_db?: number
   sec_power?: number
+  /**
+   * Run migration after detection. Absent: the server migrates when the trace
+   * spacing and time window are known (and a stored sample result still matches).
+   */
+  migrate?: boolean
 }
 
 /** Inclusive ranges and the value the API uses when a SEC field is blank or out of range. */
@@ -184,6 +189,7 @@ export function buildRunForm(req: RunRequest): FormData {
     if (req.sec_max_gain_db != null) form.append('sec_max_gain_db', String(req.sec_max_gain_db))
     if (req.sec_power != null) form.append('sec_power', String(req.sec_power))
   }
+  if (req.migrate != null) form.append('migrate', req.migrate ? 'true' : 'false')
   return form
 }
 

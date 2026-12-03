@@ -7,6 +7,7 @@ import type { Detection, Mode, RunResponse } from '../lib/types'
 import { Axes } from './Axes'
 import { BoxOverlay } from './BoxOverlay'
 import { DepthFrame, DepthTools } from './DepthView'
+import { MigrationTools, MigrationView, migrationTabTitle } from './MigrationView'
 import { STAGE_TAB_ID, StageTabs, type Stage } from './StageTabs'
 
 interface Props {
@@ -40,14 +41,15 @@ const SCROLL_H = 'min(50dvh, 360px)'
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/
 const dataUrl = (b64: string | null | undefined) => (b64 && BASE64.test(b64) ? `data:image/png;base64,${b64}` : null)
 
-/** Stages with a tab in this phase; any other one is shown as Detections. */
-const SHOWN: Stage[] = ['input', 'preprocessing', 'detections', 'depth']
+/** Stages the viewer draws itself. Pipe location is drawn by the page, not here. */
+const SHOWN: Stage[] = ['input', 'preprocessing', 'detections', 'migration', 'depth']
 
 const ALT: Partial<Record<Stage, string>> = {
   input: 'Input B-scan radargram as uploaded',
   preprocessing: 'Preprocessed B-scan radargram',
   detections: 'Processed B-scan radargram with detection boxes',
   depth: 'Processed B-scan radargram with a depth axis',
+  migration: 'Migrated B-scan radargram with a depth axis',
 }
 
 export function Viewer(p: Props) {
@@ -59,12 +61,15 @@ export function Viewer(p: Props) {
   const preprocessing = mode === 'full'
   const detected = p.detected ?? true
   const hasDepth = !!result?.axes.depth
+  const migrated = dataUrl(result?.images.migrated_png)
+  const hasMigrated = !!migrated
   const fallback: Stage = detected ? 'detections' : preprocessing ? 'preprocessing' : 'input'
   const stage: Stage =
     !SHOWN.includes(p.stage) ||
     (p.stage === 'preprocessing' && !preprocessing) ||
     (p.stage === 'detections' && !detected) ||
-    (p.stage === 'depth' && !hasDepth)
+    (p.stage === 'depth' && !hasDepth) ||
+    (p.stage === 'migration' && !hasMigrated)
       ? fallback
       : p.stage
   const inputImage = raw ?? (mode === 'detector' ? processed : null)
@@ -84,9 +89,17 @@ export function Viewer(p: Props) {
   const showBoxes = depthChoice?.id === runId ? depthChoice.boxes : false
   const setEqualScale = (equal: boolean) => setDepthChoice({ id: runId, equal, boxes: showBoxes })
   const setShowBoxes = (boxes: boolean) => setDepthChoice({ id: runId, equal: equalScale, boxes })
+  // Migration starts again on each run: 1:1 on when the x axis is metres, both overlays on.
+  const [migChoice, setMigChoice] = useState<{ id: string; equal: boolean; boxes: boolean; tops: boolean } | null>(null)
+  const migEqual = migChoice?.id === runId ? migChoice.equal : !!metres
+  const migBoxes = migChoice?.id === runId ? migChoice.boxes : true
+  const migTops = migChoice?.id === runId ? migChoice.tops : true
+  const setMig = (patch: Partial<{ equal: boolean; boxes: boolean; tops: boolean }>) =>
+    setMigChoice({ id: runId, equal: migEqual, boxes: migBoxes, tops: migTops, ...patch })
   const wide = !!result && w / h > WIDE
   const depthLayout = stage === 'depth' && result?.axes.depth ? depthFrameStyle(result.axes, equalScale, w, h) : null
-  const scrollWide = depthLayout ? depthLayout.scroll : phone && wide && !fit
+  const migLayout = stage === 'migration' && result?.axes.depth ? depthFrameStyle(result.axes, migEqual, w, h) : null
+  const scrollWide = (depthLayout ?? migLayout)?.scroll ? true : phone && wide && !fit
 
   useEffect(() => {
     if (p.scrollToId != null) revealElement(document.getElementById(`det-box-${p.scrollToId}`))
@@ -145,9 +158,29 @@ export function Viewer(p: Props) {
           borderBottom: '1px solid var(--border)',
         }}
       >
-        <StageTabs stage={stage} onStage={p.onStage} preprocessing={preprocessing} detections={detected} depth={hasDepth} controls="radargram" />
+        <StageTabs
+          stage={stage}
+          onStage={p.onStage}
+          preprocessing={preprocessing}
+          detections={detected}
+          depth={hasDepth}
+          migration={hasMigrated}
+          migrationReason={migrationTabTitle(result) ?? undefined}
+          controls="radargram"
+        />
         {!phone && stage === 'depth' && (
           <DepthTools equalScale={equalScale} onEqualScale={setEqualScale} metres={!!metres} showBoxes={showBoxes} onShowBoxes={setShowBoxes} />
+        )}
+        {!phone && stage === 'migration' && (
+          <MigrationTools
+            equalScale={migEqual}
+            onEqualScale={(equal) => setMig({ equal })}
+            metres={!!metres}
+            showBoxes={migBoxes}
+            onShowBoxes={(boxes) => setMig({ boxes })}
+            showTops={migTops}
+            onShowTops={(tops) => setMig({ tops })}
+          />
         )}
         {!phone && detections && (
           <div className="viewer-tools" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
@@ -166,7 +199,23 @@ export function Viewer(p: Props) {
         className="radargram"
         style={{ margin: 0, padding: phone ? (scrollWide ? '8px 8px 8px' : '8px 36px 8px') : '16px 56px 40px 56px', position: 'relative' }}
       >
-        {stage === 'depth' && axes?.depth ? (
+        {stage === 'migration' && result && axes ? (
+          <MigrationView
+            src={migrated}
+            axes={axes}
+            phone={phone}
+            equalScale={migEqual}
+            showBoxes={migBoxes}
+            showTops={migTops}
+            detections={p.shown}
+            selectedId={p.selectedId}
+            onSelect={p.onSelect}
+            widthPx={w}
+            heightPx={h}
+            velocity_m_ns={axes.depth?.velocity_m_ns ?? result.metadata.velocity_m_ns?.value ?? null}
+            missing="The migrated image was not returned for this run"
+          />
+        ) : stage === 'depth' && axes?.depth ? (
           <DepthFrame
             src={processed}
             alt={`${ALT.depth}, ${w} × ${h} px`}
@@ -248,7 +297,20 @@ export function Viewer(p: Props) {
           <DepthTools equalScale={equalScale} onEqualScale={setEqualScale} metres={!!metres} showBoxes={showBoxes} onShowBoxes={setShowBoxes} />
         </div>
       )}
-      {phone && stage !== 'depth' && (detections || wide) && (
+      {phone && stage === 'migration' && (
+        <div className="viewer-tools-phone">
+          <MigrationTools
+            equalScale={migEqual}
+            onEqualScale={(equal) => setMig({ equal })}
+            metres={!!metres}
+            showBoxes={migBoxes}
+            onShowBoxes={(boxes) => setMig({ boxes })}
+            showTops={migTops}
+            onShowTops={(tops) => setMig({ tops })}
+          />
+        </div>
+      )}
+      {phone && stage !== 'depth' && stage !== 'migration' && (detections || wide) && (
         <div className="viewer-tools-phone">
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             {detections && label}

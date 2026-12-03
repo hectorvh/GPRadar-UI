@@ -55,6 +55,13 @@ describe('processing form fields', () => {
     expect(gainOff.sec_attenuation_db_m).toBeUndefined()
   })
 
+  it('maps the migrate checkbox to the request field', () => {
+    expect(buildRunForm({ file, mode: 'full', metadata: {}, migrate: true }).get('migrate')).toBe('true')
+    expect(buildRunForm({ file, mode: 'full', metadata: {}, migrate: false }).get('migrate')).toBe('false')
+    // Ticked is the server default, so the field is left off and a stored sample still matches.
+    expect(buildRunForm({ file, mode: 'full', metadata: {} }).get('migrate')).toBeNull()
+  })
+
   it('sends nothing for detector mode, an API 1.1 backend, and an image with its other steps on', () => {
     expect(processingFields(choice({ enabled: ['dewow'] }), 'gprmax', 'detector', true)).toEqual({})
     expect(processingFields(choice({ enabled: ['dewow'] }), 'gprmax', 'full', false)).toEqual({})

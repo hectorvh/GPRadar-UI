@@ -101,6 +101,14 @@ export interface Circle {
   status: CircleStatus
   /** Which rule set the status, in a few words; null when "ok". */
   reason?: string | null
+  /** Where the box's energy focused after migration (2.0). Null when migration did not run. */
+  migrated_focus?: MigratedFocus | null
+}
+
+/** Focus of one detection after migration, in metres. */
+export interface MigratedFocus {
+  x_m: number
+  depth_m: number
 }
 
 export interface Detection {
@@ -206,12 +214,13 @@ export interface RunResponse {
   }
   /** The four form fields always; eps_r and tx_rx_offset_m from 2.0 on. */
   metadata: Record<MetaField, MetaValue> & Partial<Record<Exclude<MetadataField, MetaField>, MetaValue>>
-  images: { raw_png?: string | null; processed_png: string }
+  /** migrated_png is null when migration did not run (2.0). */
+  images: { raw_png?: string | null; processed_png: string; migrated_png?: string | null }
   axes: Axes
   detections: Detection[]
   warnings: string[]
-  /** fit: circle fitting (2.0). */
-  timings_ms: { read: number; preprocess: number; inference: number; fit?: number; total: number }
+  /** fit: circle fitting. migrate: migration (both 2.0). */
+  timings_ms: { read: number; preprocess: number; inference: number; fit?: number; migrate?: number; total: number }
   /** 2.1: true when this is a sample's stored result (its default setup), not a new run. */
   stored?: boolean
   /** 2.0: which steps ran. Absent on 1.1. */
