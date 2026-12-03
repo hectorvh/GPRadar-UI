@@ -31,9 +31,9 @@ export function StepsSlot({ collapsible = false }: { collapsible?: boolean }) {
 }
 
 const HELP: Record<Exclude<StepName, 'bandpass' | 'gain'>, string> = {
-  time_zero: 'aligns every trace to the direct wave.',
-  dewow: 'removes the slow low-frequency drift.',
-  background: 'subtracts the mean trace (removes flat bands; also weakens flat-lying reflectors).',
+  time_zero: 'aligns every trace to the direct wave',
+  dewow: 'removes the slow low-frequency drift',
+  background: 'subtracts the mean trace (removes flat bands; also weakens flat-lying reflectors)',
 }
 
 const LABELS: Record<StepName, string> = {
@@ -56,16 +56,16 @@ function mhz(hz: number): string {
 
 function bandHelp(p: ProcessingParameters | null): string {
   const base = "keeps the antenna's frequency band"
-  if (p?.band_low_hz == null || p.band_high_hz == null) return `${base}.`
-  return `${base} (${mhz(p.band_low_hz)}-${mhz(p.band_high_hz)} MHz).`
+  if (p?.band_low_hz == null || p.band_high_hz == null) return base
+  return `${base} (${mhz(p.band_low_hz)}-${mhz(p.band_high_hz)} MHz)`
 }
 
 function agcHelp(p: ProcessingParameters | null): string {
   const window = p?.agc_ns != null ? ` (${p.agc_ns} ns)` : ''
-  return `evens out amplitudes over a window${window}; true relative amplitudes are lost.`
+  return `evens out amplitudes over a window${window}; true relative amplitudes are lost`
 }
 
-const SEC_HELP = 'undoes geometric spreading and soil attenuation with one gain curve for all traces; relative amplitudes are kept.'
+const SEC_HELP = 'undoes geometric spreading and soil attenuation with one gain curve for all traces; relative amplitudes are kept'
 
 /** What the server said it did with this step, in the words the checklist uses. */
 function skipText(reason: string): string {

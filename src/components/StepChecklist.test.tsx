@@ -61,15 +61,15 @@ describe('StepChecklist', () => {
     render()
     expect(boxes().map((b) => b.getAttribute('aria-label'))).toEqual(['Time zero', 'Dewow', 'Background removal', 'Band-pass', 'Gain'])
     expect(host.textContent).toContain('1 Time zero')
-    expect(host.textContent).toContain('aligns every trace to the direct wave.')
+    expect(host.textContent).toContain('aligns every trace to the direct wave')
     expect(host.textContent).toContain('2 Dewow')
-    expect(host.textContent).toContain('removes the slow low-frequency drift.')
+    expect(host.textContent).toContain('removes the slow low-frequency drift')
     expect(host.textContent).toContain('3 Background removal')
-    expect(host.textContent).toContain('subtracts the mean trace (removes flat bands; also weakens flat-lying reflectors).')
+    expect(host.textContent).toContain('subtracts the mean trace (removes flat bands; also weakens flat-lying reflectors)')
     expect(host.textContent).toContain('4 Band-pass')
-    expect(host.textContent).toContain("keeps the antenna's frequency band.")
+    expect(host.textContent).toContain("keeps the antenna's frequency band")
     expect(host.textContent).toContain('5 Gain')
-    expect(host.textContent).toContain('evens out amplitudes over a window; true relative amplitudes are lost.')
+    expect(host.textContent).toContain('evens out amplitudes over a window; true relative amplitudes are lost')
     expect(boxes().every((b) => b.checked && !b.disabled)).toBe(true)
   })
 
@@ -80,8 +80,8 @@ describe('StepChecklist', () => {
     expect(status('bandpass')).toBe('ran')
     expect(status('background')).toBe('switched off')
     expect(status('gain')).toBe('ran')
-    expect(host.textContent).toContain("keeps the antenna's frequency band (200-800 MHz).")
-    expect(host.textContent).toContain('evens out amplitudes over a window (40 ns); true relative amplitudes are lost.')
+    expect(host.textContent).toContain("keeps the antenna's frequency band (200-800 MHz)")
+    expect(host.textContent).toContain('evens out amplitudes over a window (40 ns); true relative amplitudes are lost')
 
     render({
       processing: {
@@ -129,7 +129,7 @@ describe('StepChecklist', () => {
     expect(gainButton('SEC').disabled).toBe(false)
 
     act(() => gainButton('SEC').click())
-    expect(host.textContent).toContain('undoes geometric spreading and soil attenuation with one gain curve for all traces; relative amplitudes are kept.')
+    expect(host.textContent).toContain('undoes geometric spreading and soil attenuation with one gain curve for all traces; relative amplitudes are kept')
     expect(host.textContent).toContain('Attenuation ≈ 1.69 × σ (mS/m) / √εr')
     expect(host.textContent).toContain('The detector was trained on AGC-style images; SEC was validated on few scenes.')
     const attenuation = host.querySelector<HTMLInputElement>('input[aria-label="SEC attenuation (dB/m)"]')!

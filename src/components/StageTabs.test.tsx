@@ -26,7 +26,7 @@ afterEach(() => {
 })
 
 /** StageTabs with its own state, as App holds it. */
-function Harness({ first, preprocessing }: { first: Stage; preprocessing: boolean }) {
+function Harness({ first, preprocessing, depth = false }: { first: Stage; preprocessing: boolean; depth?: boolean }) {
   const [stage, setStage] = useState<Stage>(first)
   return (
     <StageTabs
@@ -36,13 +36,14 @@ function Harness({ first, preprocessing }: { first: Stage; preprocessing: boolea
         setStage(s)
       }}
       preprocessing={preprocessing}
+      depth={depth}
       controls="radargram"
     />
   )
 }
 
-function render(first: Stage, preprocessing: boolean) {
-  act(() => root.render(<Harness first={first} preprocessing={preprocessing} />))
+function render(first: Stage, preprocessing: boolean, depth = false) {
+  act(() => root.render(<Harness first={first} preprocessing={preprocessing} depth={depth} />))
 }
 const tabs = () => [...host.querySelectorAll<HTMLButtonElement>('[role="tab"]')]
 const tab = (s: Stage) => host.querySelector<HTMLButtonElement>(`#${STAGE_TAB_ID}${s}`)!
@@ -50,19 +51,19 @@ const selected = () => tabs().filter((t) => t.getAttribute('aria-selected') === 
 const press = (key: string) => act(() => void (document.activeElement as HTMLElement).dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true })))
 
 describe('StageTabs', () => {
-  it('shows Input, Preprocessing, Detections in pipeline order (later stages not yet)', () => {
+  it('shows Input, Preprocessing, Detections, Depth in pipeline order', () => {
     render('detections', true)
     expect(host.querySelector('[role="tablist"]')).not.toBeNull()
-    expect(tabs().map((t) => t.textContent)).toEqual(['Input', 'Preprocessing', 'Detections'])
+    expect(tabs().map((t) => t.textContent)).toEqual(['Input', 'Preprocessing', 'Detections', 'Depth'])
     for (const t of tabs()) expect(t.getAttribute('aria-controls')).toBe('radargram')
     expect(selected()).toEqual(['Detections'])
     // roving tabindex: only the selected tab is in the Tab order
-    expect(tabs().map((t) => t.tabIndex)).toEqual([-1, -1, 0])
+    expect(tabs().map((t) => t.tabIndex)).toEqual([-1, -1, 0, -1])
   })
 
   it('keeps Preprocessing in place but disabled, with the reason, in detector mode', () => {
     render('detections', false)
-    expect(tabs().map((t) => t.textContent)).toEqual(['Input', 'Preprocessing', 'Detections'])
+    expect(tabs().map((t) => t.textContent)).toEqual(['Input', 'Preprocessing', 'Detections', 'Depth'])
     const pre = tab('preprocessing')
     expect(pre.getAttribute('aria-disabled')).toBe('true')
     expect(pre.title).toBe('Preprocessing was not run (detector mode)')
@@ -89,7 +90,23 @@ describe('StageTabs', () => {
     press('End')
     expect(selected()).toEqual(['Detections'])
     expect(document.activeElement).toBe(tab('detections'))
-    expect(tabs().map((t) => t.tabIndex)).toEqual([-1, -1, 0])
+    expect(tabs().map((t) => t.tabIndex)).toEqual([-1, -1, 0, -1])
+  })
+
+  it('disables Depth when there is no depth axis, and selects it when there is', () => {
+    render('detections', true)
+    const off = tab('depth')
+    expect(off.getAttribute('aria-disabled')).toBe('true')
+    expect(off.title).toBe('Needs the time window (and trace spacing for metres)')
+    act(() => off.click())
+    expect(picked).toBeNull()
+
+    render('detections', true, true)
+    expect(tab('depth').getAttribute('aria-disabled')).toBeNull()
+    act(() => tab('detections').focus())
+    press('ArrowRight')
+    expect(selected()).toEqual(['Depth'])
+    expect(document.activeElement).toBe(tab('depth'))
   })
 
   it('skips the disabled Preprocessing tab when moving with the keys', () => {

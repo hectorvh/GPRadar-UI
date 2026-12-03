@@ -2,14 +2,17 @@ import { niceTicks } from '../lib/format'
 import type { Axes as AxesT } from '../lib/types'
 
 /** Tick labels around the image, from response.axes (time/samples, distance/traces, depth).
- *  `compact`: phones, labels in a 28 px gutter at 10 px. */
-export function Axes({ axes, compact = false }: { axes: AxesT; compact?: boolean }) {
+ *  `compact`: phones, labels in a 28 px gutter at 10 px.
+ *  `vertical: 'depth'`: the depth tab, so the left axis is depth in metres and the
+ *  right-hand depth scale is not drawn again. */
+export function Axes({ axes, compact = false, vertical = 'time' }: { axes: AxesT; compact?: boolean; vertical?: 'time' | 'depth' }) {
   const gutter = compact ? 28 : 44
   const width = compact ? 24 : 36
   const tick = { fontSize: compact ? 10 : 11, color: 'var(--muted)' } as const
+  const y = vertical === 'depth' && axes.depth ? axes.depth : axes.y
   return (
     <div aria-hidden="true">
-      {niceTicks(axes.y.min, axes.y.max).map((t) => (
+      {niceTicks(y.min, y.max).map((t) => (
         <span
           key={`y${t.value}`}
           className="mono"
@@ -18,7 +21,8 @@ export function Axes({ axes, compact = false }: { axes: AxesT; compact?: boolean
           {t.label}
         </span>
       ))}
-      {axes.depth &&
+      {vertical === 'time' &&
+        axes.depth &&
         niceTicks(axes.depth.min, axes.depth.max).map((t) => (
           <span
             key={`d${t.value}`}

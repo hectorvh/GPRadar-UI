@@ -85,7 +85,38 @@ describe('Viewer stages', () => {
     expect(render('detections', null, 'full').doc.querySelector('#stage-tab-preprocessing')?.getAttribute('aria-disabled')).toBeNull()
   })
 
-  it('stages without a tab yet (UI-B) fall back to Detections', () => {
+  it('stages without a tab yet fall back to Detections', () => {
     expect(render('migration', run('full'))).toMatchObject({ boxes: 2, panelLabel: 'stage-tab-detections' })
+  })
+
+  it('disables Depth when the run has no depth axis', () => {
+    const { doc } = render('detections', run('full'))
+    const depth = doc.querySelector('#stage-tab-depth')!
+    expect(depth.getAttribute('aria-disabled')).toBe('true')
+    expect(depth.getAttribute('title')).toBe('Needs the time window (and trace spacing for metres)')
+    // asked for Depth anyway: there is nothing to scale, so Detections is shown
+    expect(render('depth', run('full')).panelLabel).toBe('stage-tab-detections')
+  })
+
+  it('Depth shows the processed image, the velocity caption, and a 5 m by 2 m frame at 1:1', () => {
+    const r = run('full')
+    r.input = { ...r.input, width_px: 800, height_px: 200 }
+    r.axes = {
+      x: { unit: 'm', min: 0, max: 5 },
+      y: { unit: 'ns', min: 0, max: 40 },
+      depth: { unit: 'm', min: 0, max: 2, velocity_m_ns: 0.11 },
+    }
+    const { doc, image, boxes } = render('depth', r)
+    expect(doc.querySelector('#stage-tab-depth')?.getAttribute('aria-disabled')).toBeNull()
+    expect(doc.querySelector('#stage-tab-depth')?.getAttribute('aria-selected')).toBe('true')
+    expect(image).toBe(png(PROCESSED))
+    expect(boxes).toBe(0)
+    expect(doc.querySelector('figcaption')?.textContent).toBe('v = 0.110 m/ns (εr 7.4), constant velocity, approximate')
+    const frame = doc.querySelector<HTMLElement>('[style*="aspect-ratio"]')
+    expect(frame?.getAttribute('style')).toContain('5 / 2')
+    expect(doc.querySelector('.rg-scroll')).not.toBeNull()
+    const labelled = (text: string) => [...doc.querySelectorAll('label')].find((l) => l.textContent?.includes(text))?.querySelector('input')
+    expect(labelled('1:1 scale')?.hasAttribute('checked')).toBe(true)
+    expect(labelled('Show detections')?.hasAttribute('checked')).toBe(false)
   })
 })

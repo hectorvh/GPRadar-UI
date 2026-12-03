@@ -1,4 +1,5 @@
 /** Number formatting and units. */
+import { epsRFromVelocity } from './metadata'
 import type { Axes } from './types'
 
 export const DASH = '—'
@@ -72,4 +73,49 @@ export const AXIS_LABEL = {
 
 export function axisTitles(axes: Axes) {
   return { x: AXIS_LABEL[axes.x.unit], y: AXIS_LABEL[axes.y.unit] }
+}
+
+/**
+ * Caption for the depth tab. εr is the one that belongs to this velocity
+ * (v = 0.299792458 / √εr), so the number matches the axis the server drew.
+ * "v = 0.110 m/ns (εr 7.4), constant velocity, approximate"
+ */
+export function depthCaption(velocity_m_ns: number): string {
+  const eps = epsRFromVelocity(velocity_m_ns)
+  return `v = ${velocity_m_ns.toFixed(3)} m/ns (εr ${eps.toFixed(1)}), constant velocity, approximate`
+}
+
+/**
+ * Width ÷ height so 1 m across the profile equals 1 m of depth on screen.
+ * Null when either span is missing or not positive.
+ */
+export function depthAspect(xMin: number, xMax: number, depthMin: number, depthMax: number): number | null {
+  const across = xMax - xMin
+  const down = depthMax - depthMin
+  if (!(across > 0) || !(down > 0) || !Number.isFinite(across) || !Number.isFinite(down)) return null
+  return across / down
+}
+
+/** A profile wider than this (metres across / metres down) scrolls sideways instead of shrinking. */
+const WIDE = 2
+/** Image height while a long 1:1 profile scrolls sideways. */
+const SCROLL_H = 'min(50dvh, 360px)'
+
+/**
+ * Frame for the depth image. 1:1 uses the physical aspect and scrolls when the
+ * profile is long; otherwise the frame is the image's own pixel aspect, fitted
+ * to the panel.
+ */
+export function depthFrameStyle(
+  axes: Axes,
+  equalScale: boolean,
+  widthPx: number,
+  heightPx: number,
+): { scroll: boolean; frameWidth: string; aspect: string } {
+  const physical = axes.x.unit === 'm' && axes.depth && equalScale ? depthAspect(axes.x.min, axes.x.max, axes.depth.min, axes.depth.max) : null
+  const aspectNum = physical ?? (heightPx > 0 ? widthPx / heightPx : 1)
+  const scroll = physical != null && aspectNum > WIDE
+  const frameWidth = scroll ? `calc(${SCROLL_H} * ${aspectNum})` : `min(100%, calc(62vh * ${aspectNum}))`
+  const aspect = physical != null && axes.depth ? `${axes.x.max - axes.x.min} / ${axes.depth.max - axes.depth.min}` : `${widthPx} / ${heightPx}`
+  return { scroll, frameWidth, aspect }
 }

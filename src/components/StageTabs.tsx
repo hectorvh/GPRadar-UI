@@ -3,8 +3,8 @@ import { useBreakpoint } from '../hooks/useBreakpoint'
 import { StepsSlot } from './StepChecklist'
 
 /**
- * Pipeline stages of a run, in tab order. Input, Preprocessing and Detections are shown
- * now; migration, depth and pipes are added in UI-B (the type already has them).
+ * Pipeline stages of a run, in tab order. Input, Preprocessing, Detections and Depth
+ * are shown; migration and pipes are added later (the type already has them).
  */
 export type Stage = 'input' | 'preprocessing' | 'detections' | 'migration' | 'depth' | 'pipes'
 
@@ -13,10 +13,17 @@ const TABS: { stage: Stage; label: string }[] = [
   { stage: 'input', label: 'Input' },
   { stage: 'preprocessing', label: 'Preprocessing' },
   { stage: 'detections', label: 'Detections' },
+  { stage: 'depth', label: 'Depth' },
 ]
 
 const PREPROCESSING_OFF = 'Preprocessing was not run (detector mode)'
 const DETECTIONS_OFF = 'Press Run detection to see the detections'
+const DEPTH_OFF = 'Needs the time window (and trace spacing for metres)'
+const OFF_TITLE: Partial<Record<Stage, string>> = {
+  preprocessing: PREPROCESSING_OFF,
+  detections: DETECTIONS_OFF,
+  depth: DEPTH_OFF,
+}
 
 interface Props {
   stage: Stage
@@ -25,6 +32,8 @@ interface Props {
   preprocessing: boolean
   /** False after Run processing and before Run detection: the Detections tab is disabled. */
   detections?: boolean
+  /** False when the run has no depth axis: the Depth tab stays in place but is disabled. */
+  depth?: boolean
   /** id of the tab panel the tabs control. */
   controls: string
 }
@@ -36,10 +45,12 @@ export const STAGE_TAB_ID = 'stage-tab-'
  * Tab list above the radargram: one tab per pipeline stage. Arrow keys move between the
  * enabled tabs (Home / End to the first / last) and select them, as in the ARIA tabs pattern.
  */
-export function StageTabs({ stage, onStage, preprocessing, detections = true, controls }: Props) {
+export function StageTabs({ stage, onStage, preprocessing, detections = true, depth = false, controls }: Props) {
   const refs = useRef(new Map<Stage, HTMLButtonElement>())
   const phone = useBreakpoint() === 'phone'
-  const enabled = TABS.filter((t) => (t.stage !== 'preprocessing' || preprocessing) && (t.stage !== 'detections' || detections)).map((t) => t.stage)
+  const enabled = TABS.filter(
+    (t) => (t.stage !== 'preprocessing' || preprocessing) && (t.stage !== 'detections' || detections) && (t.stage !== 'depth' || depth),
+  ).map((t) => t.stage)
 
   const go = (s: Stage) => {
     onStage(s)
@@ -80,7 +91,7 @@ export function StageTabs({ stage, onStage, preprocessing, detections = true, co
             // A disabled tab keeps its place in the order; aria-disabled (not the
             // disabled attribute) so the tooltip still shows on hover.
             aria-disabled={off || undefined}
-            title={off ? (s === 'detections' ? DETECTIONS_OFF : PREPROCESSING_OFF) : undefined}
+            title={off ? OFF_TITLE[s] : undefined}
             tabIndex={on ? 0 : -1}
             onClick={() => !off && onStage(s)}
           >
