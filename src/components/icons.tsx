@@ -117,6 +117,20 @@ export const SunIcon = () => (
   </svg>
 )
 
+/** Enter full screen: two diagonal arrows pointing out (top right, bottom left). */
+export const FullscreenIcon = () => (
+  <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style={line(1.8, 'currentColor', { strokeLinecap: 'round' })}>
+    <path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7" />
+  </svg>
+)
+
+/** Leave full screen: the same two arrows pointing in. */
+export const ExitFullscreenIcon = () => (
+  <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style={line(1.8, 'currentColor', { strokeLinecap: 'round' })}>
+    <path d="M14 4v6h6M14 10l7-7M10 20v-6H4M10 14l-7 7" />
+  </svg>
+)
+
 /** Opens the side menu drawer (phones and tablets). */
 export const MenuIcon = () => (
   <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" style={line(1.8, 'currentColor', { strokeLinecap: 'round' })}>

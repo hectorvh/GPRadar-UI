@@ -7,6 +7,9 @@ import { DetectionsTable } from './components/DetectionsTable'
 import { Dialog } from './components/Dialog'
 import { Drawer } from './components/Drawer'
 import { EmptyState } from './components/EmptyState'
+import { RunButtons } from './components/RunButtons'
+import { HomePanel } from './components/HomePanel'
+import { PrototypeBanner } from './components/MphilIntro'
 import { AnalysisIcon, ArchiveIcon, DownloadIcon, MoveIcon, PencilIcon, PinIcon, ShareIcon, TrashIcon } from './components/icons'
 import { InfoDialog } from './components/InfoDialog'
 import { InputPanel, SetupFields } from './components/InputPanel'
@@ -36,8 +39,10 @@ import { TABLET_PANEL_W } from './lib/breakpoints'
 import { detectionsToCsv, downloadBlob, exportFilename } from './lib/csv'
 import { THRESHOLD_DEFAULT, filterByThreshold } from './lib/detections'
 import { annotatedPng } from './lib/exportPng'
-import { analysesOf, editedSampleName, newId, nextName, singleRunOutcome, type Analysis, type Project, type RunSetup } from './lib/library'
+import { analysesOf, editedSampleName, independentAnalyses, newId, nextName, singleRunOutcome, type Analysis, type Project, type RunSetup } from './lib/library'
+import { nextStep, type RunSteps } from './lib/runSteps'
 import { EMPTY_META, metaChanged, parseMetadata, shownMeta, userMeta, type MetaStrings, type ShownMeta } from './lib/metadata'
+import { SHOW_MPHIL_BANNER } from './lib/mphil'
 import { projectZip } from './lib/projectZip'
 import { allowedMode } from './lib/settings'
 import { kindLabel, sourceKind, sourceTitle, type Source } from './lib/source'
@@ -78,6 +83,9 @@ export default function App() {
   const mode = allowedMode(preferredMode, settings)
   /** Pipeline stage tab in the viewer; Detections after every run and when an analysis opens. */
   const [stage, setStage] = useState<Stage>('detections')
+  // Full pipeline runs in two steps: Run processing shows the processed radargram, Run detection
+  // then shows the boxes and the table. False between the two.
+  const [detected, setDetected] = useState(true)
   const [threshold, setThreshold] = useState(THRESHOLD_DEFAULT)
   const [meta, setMeta] = useState<MetaStrings>(EMPTY_META)
   const [metaOpen, setMetaOpen] = useState(true)
@@ -90,6 +98,8 @@ export default function App() {
   const [zipping, setZipping] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
   const [name, setName] = useState<string | null>(null)
+  // True on Home; false once the user starts a new analysis (the empty analysis screen).
+  const [landing, setLanding] = useState(true)
   const [dialog, setDialog] = useState<'auth' | 'info' | 'settings' | null>(null)
 
   /** Open project window (main column), or null. */
@@ -166,11 +176,21 @@ export default function App() {
     setNotice(null)
   }
 
-  const goHome = () => {
+  const resetAnalysis = () => {
     clearAnalysis()
     setMeta(EMPTY_META)
     setProjectViewId(null)
     setDraft(null)
+  }
+  /** Home: the landing page (banner, intro, figure, samples), no analysis controls. */
+  const goHome = () => {
+    resetAnalysis()
+    setLanding(true)
+  }
+  /** A new, empty analysis: step 1 in the main column, steps 2 and 3 in the right panel. */
+  const newAnalysis = () => {
+    resetAnalysis()
+    setLanding(false)
   }
 
   const startRun = useCallback(
@@ -180,8 +200,11 @@ export default function App() {
         return
       }
       setNotice(null)
-      setStage('detections')
-      const base = { mode: allowedMode(m, settings), metadata: metaValues }
+      const runMode = allowedMode(m, settings)
+      // Full pipeline: this is Run processing; the detections wait for Run detection.
+      setDetected(runMode !== 'full')
+      setStage(runMode === 'full' ? 'preprocessing' : 'detections')
+      const base = { mode: runMode, metadata: metaValues }
       lastSetup.current = base
       run.run(src.type === 'sample' ? { ...base, sampleId: src.sample.id } : { ...base, file: src.file }, sourceKind(src))
     },
@@ -189,6 +212,7 @@ export default function App() {
   )
 
   const pickSample = (s: Sample) => {
+    setLanding(false)
     fileToken.current++
     firstSampleSetup.current = null
     const src: Source = { type: 'sample', sample: s }
@@ -200,11 +224,14 @@ export default function App() {
     setMode(s.default_mode)
     setFileError(null)
     setChecking(false)
-    startRun(src, s.default_mode)
+    run.reset()
     forgetShown()
+    setDetected(true)
+    // No automatic run: the radargram appears once the user presses Run.
   }
 
   const pickFile = async (file: File) => {
+    setLanding(false)
     const token = ++fileToken.current
     setChecking(true)
     setFileError(null)
@@ -305,6 +332,7 @@ export default function App() {
     setMode(a.mode)
     showSetupOf(a.result, a.mode)
     setThreshold(a.threshold)
+    setDetected(true)
     setStage('detections')
     setFileError(null)
     setNotice(null)
@@ -565,18 +593,64 @@ export default function App() {
     if (source && !busy) startRun(source, mode)
   }, [source, busy, startRun, mode])
 
-  // Ctrl/Cmd + Enter runs detection (or the project queue) from anywhere on the page.
+  // The setup differs from the result on screen (mode or a metadata value): the result is stale.
+  const setupChanged = !!result && !!shownSetup && (mode !== shownSetup.mode || metaChanged(meta, shownSetup.meta))
+  const fullMode = allowedMode(mode, settings) === 'full'
+  const processedReady = !!result && result.mode === 'full' && !detected && !setupChanged && !busy
+  // Re-running the same input is allowed at any time (same or changed setup).
+  const canProcess = canRun
+  const canDetect = fullMode ? processedReady : canRun
+  const step = nextStep({ mode: fullMode ? 'full' : 'detector', canProcess, canDetect })
+  const steps: RunSteps = {
+    mode: fullMode ? 'full' : 'detector',
+    canProcess,
+    canDetect,
+    onProcess: runCurrent,
+    // Full pipeline: the server already returned the detections with the processed radargram;
+    // Run detection shows them. Detector only: one run.
+    onDetect: () => {
+      if (!fullMode) return runCurrent()
+      setDetected(true)
+      setStage('detections')
+    },
+    processTitle: !source
+      ? result
+        ? 'The uploaded file is not kept: upload it again to re-run'
+        : 'Choose a file or a sample first'
+      : 'Time-zero, dewow, background removal and gain (Ctrl + Enter)',
+    detectTitle: fullMode
+      ? processedReady
+        ? 'Show the detections found in the processed radargram (Ctrl + Enter)'
+        : detected && result
+          ? 'Detections are shown: run processing again to re-run'
+          : 'Run processing first'
+      : !source
+        ? result
+          ? 'The uploaded file is not kept: upload it again to re-run'
+          : 'Choose a file or a sample first'
+        : 'Run the detector on the image as it is (Ctrl + Enter)',
+  }
+  const runNext = () => {
+    if (step === 'process') steps.onProcess()
+    else if (step === 'detect') steps.onDetect()
+  }
+  const runNextRef = useRef(runNext)
+  useEffect(() => {
+    runNextRef.current = runNext
+  })
+
+  // Ctrl/Cmd + Enter runs the next step (processing, then detection) from anywhere on the page.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Enter' || !(e.ctrlKey || e.metaKey)) return
-      if (canRun) {
+      if (step && !busy) {
         e.preventDefault()
-        runCurrent()
+        runNextRef.current()
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [canRun, runCurrent])
+  }, [step, busy])
 
   // On a phone the results sit below the fold: bring them into view when a run finishes.
   useEffect(() => {
@@ -585,16 +659,18 @@ export default function App() {
     document.getElementById('viewer')?.scrollIntoView({ behavior: smooth ? 'smooth' : 'auto', block: 'start' })
   }, [run.status, phone])
 
-  const home = !projectViewId && !draft && !source && !result && run.status === 'idle'
-  // Steps 2 and 3 (right panel): everywhere but the project window. With a result on screen
-  // they show the values the run used and offer "Re-run with these values".
-  const showSetup = !viewedProject
+  const home = landing && !projectViewId && !draft && !source && !result && run.status === 'idle'
+  // Steps 2 and 3 (right panel): everywhere but Home. With a result on screen they show the values
+  // the run used and offer "Re-run with these values"; in the project window they set up the next B-scans.
+  const showSetup = !home
 
   const placeholder =
     run.status === 'queued'
       ? 'Waiting for the detector server…'
       : run.status === 'uploading' || run.status === 'running'
-        ? 'Running detection…'
+        ? fullMode
+          ? 'Running processing…'
+          : 'Running detection…'
         : run.status === 'error'
           ? 'No result. See the message above'
           : source
@@ -637,7 +713,7 @@ export default function App() {
     },
     onNewAnalysis: () => {
       closeDrawer()
-      goHome()
+      newAnalysis()
     },
     onNewProject: () => {
       closeDrawer()
@@ -656,6 +732,8 @@ export default function App() {
       goHome()
     },
     showSamples: settings.showSamples,
+    projectCount: libOk ? libOk.projects.filter((p) => !p.archived).length : 0,
+    analysisCount: libOk ? independentAnalyses(libOk.analyses, libOk.projects).filter((a) => !a.archived).length : 0,
     projectsNav: (
       <ProjectsNav
         {...nav}
@@ -691,7 +769,7 @@ export default function App() {
     if (metaInvalid) {
       setMetaOpen(true)
       setSheetOpen(true)
-    } else runCurrent()
+    } else runNext()
   }
   // Phones: what the bottom action bar offers (none on Home and in the project window).
   const barKind: 'batch' | 'result' | 'setup' | null = !phone
@@ -700,7 +778,7 @@ export default function App() {
       ? 'batch'
       : viewedProject
         ? null
-        : result && !busy
+        : result && !busy && detected
           ? 'result'
           : source || busy
             ? 'setup'
@@ -717,13 +795,13 @@ export default function App() {
     onMeta: (f: MetaField, v: string) => setMeta((m) => ({ ...m, [f]: v })),
     metaErrors,
     run,
-    canRun: !!source && !metaInvalid,
+    steps,
     modelRevision: backend.health?.model.revision ?? null,
     shownMeta: shownSetup?.meta ?? null,
     rerun:
       result && !busy && shownSetup
         ? {
-            changed: mode !== shownSetup.mode || metaChanged(meta, shownSetup.meta),
+            changed: setupChanged,
             onReset: () => {
               setMeta(shownSetup.meta.strings)
               setMode(shownSetup.mode)
@@ -766,6 +844,7 @@ export default function App() {
           layout={bp}
           onOpenDrawer={() => setDrawerOpen(true)}
           title={title}
+          bare={home}
           crumb={crumb}
           editable={!draft}
           customTitle={viewedProject ? true : name != null}
@@ -795,25 +874,28 @@ export default function App() {
               notice={notice}
             />
             {viewedProject ? (
-              <ProjectView
-                project={viewedProject}
-                analyses={analysesOf(libOk?.analyses ?? [], viewedProject.id)}
-                queue={projectQueue}
-                running={batch.runningProject === viewedProject.id}
-                paused={batch.paused}
-                zipping={zipping}
-                onNewAnalysis={() => newAnalysisInProject(viewedProject.id)}
-                onPause={batch.pause}
-                onResume={batch.resume}
-                onRetryFailed={() => batch.retryFailed(viewedProject.id)}
-                onRemoveQueued={batch.removeItem}
-                onOpen={openAnalysis}
-                onMenu={(id, anchor) => toggleMenu(`a:${id}`, anchor, 'list')}
-                menuOpenId={menu?.from === 'list' && menu.key.startsWith('a:') ? menu.key.slice(2) : null}
-                onCsv={(a) => exportCsvFor(a.result, a.threshold, a.name)}
-                onPng={(a) => void exportPngFor(a.result, a.threshold, a.name)}
-                onZip={() => void downloadProject(viewedProject)}
-              />
+              <>
+                {SHOW_MPHIL_BANNER && <PrototypeBanner />}
+                <ProjectView
+                  project={viewedProject}
+                  analyses={analysesOf(libOk?.analyses ?? [], viewedProject.id)}
+                  queue={projectQueue}
+                  running={batch.runningProject === viewedProject.id}
+                  paused={batch.paused}
+                  zipping={zipping}
+                  onNewAnalysis={() => newAnalysisInProject(viewedProject.id)}
+                  onPause={batch.pause}
+                  onResume={batch.resume}
+                  onRetryFailed={() => batch.retryFailed(viewedProject.id)}
+                  onRemoveQueued={batch.removeItem}
+                  onOpen={openAnalysis}
+                  onMenu={(id, anchor) => toggleMenu(`a:${id}`, anchor, 'list')}
+                  menuOpenId={menu?.from === 'list' && menu.key.startsWith('a:') ? menu.key.slice(2) : null}
+                  onCsv={(a) => exportCsvFor(a.result, a.threshold, a.name)}
+                  onPng={(a) => void exportPngFor(a.result, a.threshold, a.name)}
+                  onZip={() => void downloadProject(viewedProject)}
+                />
+              </>
             ) : draft && draftProject ? (
               <NewAnalysisView
                 project={draftProject}
@@ -829,17 +911,19 @@ export default function App() {
               />
             ) : home ? (
               <EmptyState
-                fileError={fileError}
-                checking={checking}
                 showSamples={settings.showSamples}
                 samples={samples}
                 onPickSample={pickSample}
                 onFile={pickFile}
+                infoInPanel={!phone}
                 waking={backend.status === 'waking'}
               />
             ) : (
               <>
-                {!result && (
+                {SHOW_MPHIL_BANNER && <PrototypeBanner />}
+                {/* Step 1 only while choosing the input: once a run starts, the results take its place and
+                    steps 2 and 3 (right panel) re-run the same input. */}
+                {!result && !busy && (
                   <section className="input-step card" aria-label="Input B-Scan">
                     <p className="sec-title">1 · Input B-Scan</p>
                     <UploadDrop
@@ -848,45 +932,53 @@ export default function App() {
                       error={fileError}
                       checking={checking}
                     />
+                    {source && !phone && !panels.rightOpen && (
+                      <RunButtons steps={steps} run={run} size="inline" />
+                    )}
                   </section>
                 )}
-                <Viewer
-                  result={result}
-                  mode={mode}
-                  stage={stage}
-                  onStage={setStage}
-                  threshold={threshold}
-                  onThreshold={setThreshold}
-                  shown={shown}
-                  selectedId={selectedId}
-                  scrollToId={current?.from === 'row' ? current.id : null}
-                  onSelect={select('box')}
-                  placeholder={placeholder}
-                  busy={busy}
-                  onRun={!phone && source && run.status !== 'error' && !busy && !result ? runCurrent : null}
-                  canRun={canRun}
-                />
-                {phone ? (
-                  <DetectionCards
-                    shown={shown}
-                    total={result ? result.detections.length : null}
-                    selectedId={selectedId}
-                    scrollToId={current?.from === 'box' ? current.id : null}
-                    onSelect={select('row')}
-                    threshold={threshold}
-                  />
-                ) : (
-                  <DetectionsTable
-                    shown={shown}
-                    total={result ? result.detections.length : null}
-                    selectedId={selectedId}
-                    scrollToId={current?.from === 'box' ? current.id : null}
-                    onSelect={select('row')}
-                    onCsv={onCsv}
-                    onPng={onPng}
-                    exporting={exporting}
-                    threshold={threshold}
-                  />
+                {(busy || result) && (
+                  <>
+                    <Viewer
+                      result={result}
+                      mode={mode}
+                      stage={stage}
+                      onStage={setStage}
+                      threshold={threshold}
+                      onThreshold={setThreshold}
+                      shown={shown}
+                      selectedId={selectedId}
+                      scrollToId={current?.from === 'row' ? current.id : null}
+                      onSelect={select('box')}
+                      placeholder={placeholder}
+                      busy={busy}
+                      onRun={null}
+                      canRun={canRun}
+                      detected={detected}
+                    />
+                    {!detected ? null : phone ? (
+                      <DetectionCards
+                        shown={shown}
+                        total={result ? result.detections.length : null}
+                        selectedId={selectedId}
+                        scrollToId={current?.from === 'box' ? current.id : null}
+                        onSelect={select('row')}
+                        threshold={threshold}
+                      />
+                    ) : (
+                      <DetectionsTable
+                        shown={shown}
+                        total={result ? result.detections.length : null}
+                        selectedId={selectedId}
+                        scrollToId={current?.from === 'box' ? current.id : null}
+                        onSelect={select('row')}
+                        onCsv={onCsv}
+                        onPng={onPng}
+                        exporting={exporting}
+                        threshold={threshold}
+                      />
+                    )}
+                  </>
                 )}
               </>
             )}
@@ -901,14 +993,23 @@ export default function App() {
             exportOpen={!!exportAnchor}
             exporting={exporting}
             onExport={(a) => setExportAnchor((x) => (x ? null : a))}
-            onNewAnalysis={goHome}
+            onNewAnalysis={newAnalysis}
             // Re-run once the setup was edited (and the input can run again); else Setup opens the sheet.
-            edited={!!setupProps.rerun?.changed && !!source}
+            edited={setupChanged && !!source}
             onSetup={() => setSheetOpen(true)}
             onRerun={runFromBar}
           />
         )}
-        {barKind === 'setup' && <ActionBar kind="setup" run={run} canRun={!!source} onRun={runFromBar} onSettings={() => setSheetOpen(true)} />}
+        {barKind === 'setup' && (
+          <ActionBar
+            kind="setup"
+            run={run}
+            canRun={!!step}
+            onRun={runFromBar}
+            onSettings={() => setSheetOpen(true)}
+            label={step === 'process' ? 'Run processing' : 'Run detection'}
+          />
+        )}
       </main>
 
       {!phone && panels.rightOpen && showSetup && (
@@ -916,16 +1017,34 @@ export default function App() {
           {desktop && (
             <ResizeHandle side="right" width={panels.rightW} onResize={panels.setRightW} label="Resize input panel (arrow keys)" />
           )}
-          <InputPanel width={desktop ? panels.rightW : TABLET_PANEL_W} {...setupProps} onRun={runCurrent} batch={batchSetup} />
+          <InputPanel
+            width={desktop ? panels.rightW : TABLET_PANEL_W}
+            {...setupProps}
+            batch={batchSetup}
+            project={viewedProject ? { onAdd: () => newAnalysisInProject(viewedProject.id) } : null}
+          />
         </>
+      )}
+      {!phone && home && (
+        <HomePanel
+          width={desktop ? panels.rightW : TABLET_PANEL_W}
+          showSamples={settings.showSamples}
+        />
       )}
       {phone && (
         <BottomSheet open={sheetOpen && sheetAvailable} onClose={() => setSheetOpen(false)} title="Settings">
           <SetupFields
             {...setupProps}
-            onRun={() => {
-              setSheetOpen(false)
-              runCurrent()
+            steps={{
+              ...steps,
+              onProcess: () => {
+                setSheetOpen(false)
+                steps.onProcess()
+              },
+              onDetect: () => {
+                setSheetOpen(false)
+                steps.onDetect()
+              },
             }}
             batch={
               batchSetup && {

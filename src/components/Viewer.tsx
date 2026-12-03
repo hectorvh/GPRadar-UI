@@ -27,6 +27,8 @@ interface Props {
   /** Set when an input is chosen but not run yet: shows a Run button in the placeholder. */
   onRun: (() => void) | null
   canRun: boolean
+  /** False after Run processing and before Run detection: no boxes, Detections tab disabled. */
+  detected?: boolean
 }
 
 /** Profiles wider than this (width / height) scroll sideways on phones instead of shrinking to a strip. */
@@ -53,7 +55,10 @@ export function Viewer(p: Props) {
   // Preprocessing only runs in full mode; in detector mode processed_png is the input image itself.
   const mode = result?.mode ?? p.mode
   const preprocessing = mode === 'full'
-  const stage: Stage = !SHOWN.includes(p.stage) || (p.stage === 'preprocessing' && !preprocessing) ? 'detections' : p.stage
+  const detected = p.detected ?? true
+  const fallback: Stage = detected ? 'detections' : preprocessing ? 'preprocessing' : 'input'
+  const stage: Stage =
+    !SHOWN.includes(p.stage) || (p.stage === 'preprocessing' && !preprocessing) || (p.stage === 'detections' && !detected) ? fallback : p.stage
   const inputImage = raw ?? (mode === 'detector' ? processed : null)
   const src = stage === 'input' ? inputImage : processed
   const detections = stage === 'detections'
@@ -122,7 +127,7 @@ export function Viewer(p: Props) {
           borderBottom: '1px solid var(--border)',
         }}
       >
-        <StageTabs stage={stage} onStage={p.onStage} preprocessing={preprocessing} controls="radargram" />
+        <StageTabs stage={stage} onStage={p.onStage} preprocessing={preprocessing} detections={detected} controls="radargram" />
         {!phone && detections && (
           <div className="viewer-tools" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
             {label}

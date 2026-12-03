@@ -23,7 +23,7 @@ afterEach(() => {
   host.remove()
 })
 
-function render(variant: 'column' | 'drawer') {
+function render(variant: 'column' | 'drawer', counts = { projects: 0, analyses: 0 }) {
   const onNewAnalysis = vi.fn()
   const onNewProject = vi.fn()
   act(() =>
@@ -42,6 +42,8 @@ function render(variant: 'column' | 'drawer') {
         showSamples
         projectsNav={null}
         analysesNav={null}
+        projectCount={counts.projects}
+        analysisCount={counts.analyses}
         onHome={() => {}}
       />,
     ),
@@ -72,5 +74,19 @@ describe('LeftNav section actions', () => {
     const analyses = sectionHead('Analyses')!.querySelector('button.sec-action')!
     expect(analyses.className).toBe(projects.className)
     expect(analyses.innerHTML).toBe(projects.innerHTML)
+  })
+})
+
+describe('section counters', () => {
+  const counts = () => [...host.querySelectorAll('.sec-count')].map((c) => c.textContent)
+
+  it('shows the number of projects and analyses', () => {
+    render('column', { projects: 2, analyses: 5 })
+    expect(counts()).toEqual(['2', '5'])
+  })
+
+  it('hides a counter when it is 0 (samples included)', () => {
+    render('column', { projects: 0, analyses: 3 })
+    expect(counts()).toEqual(['3'])
   })
 })

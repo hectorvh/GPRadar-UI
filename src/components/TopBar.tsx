@@ -1,12 +1,15 @@
 import type { Theme } from '../hooks/useTheme'
 import type { Breakpoint } from '../lib/breakpoints'
 import { EditableTitle } from './EditableTitle'
-import { ChevronIcon, InfoIcon, LogoIcon, MenuIcon, MoonIcon, PanelLeftIcon, PanelRightIcon, SunIcon } from './icons'
+import { useFullscreen } from '../hooks/useFullscreen'
+import { ChevronIcon, ExitFullscreenIcon, FullscreenIcon, InfoIcon, LogoIcon, MenuIcon, MoonIcon, PanelLeftIcon, PanelRightIcon, SunIcon } from './icons'
 
 interface Props {
   /** Phone and tablet: menu (drawer), title, info and theme (tablet: plus the setup panel toggle). Desktop: as before. */
   layout: Breakpoint
   title: string
+  /** Home: no title, chip or title menu (the page is not a project or an analysis). */
+  bare?: boolean
   /** Parent project shown before the title as "Project / title" (click opens it). */
   crumb?: { label: string; onClick: () => void } | null
   /** False for titles that are not names (e.g. "New analysis" in a project). */
@@ -36,6 +39,7 @@ interface Props {
 export function TopBar({
   layout,
   title,
+  bare = false,
   crumb = null,
   editable = true,
   customTitle,
@@ -59,7 +63,11 @@ export function TopBar({
   const phone = layout === 'phone'
   const compact = layout !== 'desktop'
 
-  const titleArea = (
+  const titleArea = bare ? (
+    <div className="topbar-title" style={{ flex: 1, minWidth: 0 }}>
+      <h1 className="sr">GPRadar</h1>
+    </div>
+  ) : (
     <div className="topbar-title" style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flex: 1 }}>
       {crumb && (
         <>
@@ -107,6 +115,20 @@ export function TopBar({
     </button>
   )
 
+  const fs = useFullscreen()
+  const fullscreenButton = fs.supported && (
+    <button
+      type="button"
+      className="btn ghost icon"
+      aria-pressed={fs.on}
+      aria-label={fs.on ? 'Exit full screen' : 'Full screen'}
+      title={fs.on ? 'Exit full screen (Esc)' : 'Full screen'}
+      onClick={fs.toggle}
+    >
+      {fs.on ? <ExitFullscreenIcon /> : <FullscreenIcon />}
+    </button>
+  )
+
   const rightToggle = rightAvailable && (
     <button
       type="button"
@@ -135,6 +157,7 @@ export function TopBar({
         >
           {dark ? <SunIcon /> : <MoonIcon />}
         </button>
+        {fullscreenButton}
         {!phone && rightToggle}
       </header>
     )
@@ -148,8 +171,8 @@ export function TopBar({
         alignItems: 'center',
         gap: 12,
         flexWrap: 'wrap',
-        minHeight: 60,
-        padding: '10px 20px',
+        minHeight: 64,
+        padding: '10px var(--page-x)',
         borderBottom: '1px solid var(--border)',
       }}
     >
@@ -191,6 +214,7 @@ export function TopBar({
           <span style={{ width: 16, height: 16, borderRadius: 999, background: 'var(--accent)' }} />
         </span>
       </button>
+      {fullscreenButton}
       {rightToggle}
     </header>
   )

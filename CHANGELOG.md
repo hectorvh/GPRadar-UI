@@ -15,8 +15,39 @@
   file and default values are resolved again by the API.
 - **+** in the Analyses heading of the side menu (*New analysis*), also in the
   drawer.
+- *Full screen* button (two diagonal arrows) in the top bar, right of the theme switch (hidden
+  where the browser has no Fullscreen API, e.g. Safari on iPhone).
+- Two run steps in the full pipeline: *Run processing* shows the Input and
+  Preprocessing tabs; *Run detection* is enabled after it and shows the
+  Detections tab and the table. In the full pipeline the detections come with
+  the processed radargram (one request to the API), and *Run detection* shows
+  them. Detector only keeps a single *Run detection*. Ctrl + Enter runs the
+  next step; on phones, so does the action bar's run button.
+- Home and the analysis screen are separate. Home: banner, example figure and
+  samples, with the title, intro and steps in the right panel (desktop and
+  tablet). *New analysis*: banner, step 1 and the
+  setup panel.
+- MPhil banner on the analysis and project screens too; larger logo and text,
+  the *Prototype* label on its own line.
+- Setup panel in the project window: mode and metadata for the next B-scans
+  added to the project, and *Add B-scans*.
 
 ### Changed
+- Picking a sample no longer runs it: it is selected like an upload and runs
+  with the Run buttons. The radargram and the table appear only after a run.
+- More space at the edges, on one 8 px scale (`--page-x`, `--section-gap`,
+  `--card-pad`, `--panel-x` in base.css): 32 px page margins on desktop,
+  24 px on tablets, 16 px on phones; 24 px between blocks; wider padding in
+  the side panels, with 40 px above their first line (`--panel-top`). The banner sits outside the Home card, in the same place
+  and width as on the other screens.
+- Home has no upload area; the sample cards are at the end of the page.
+  *New analysis* (side menu) opens the analysis screen.
+- *Re-run with these values* is replaced by the Run buttons in the setup
+  panel, which re-run the same input at any time (*Reset* stays).
+- Step 1 (input) is hidden once a run starts: the results sit under the
+  banner, and steps 2 and 3 re-run the same input.
+- Projects and Analyses headings in the side menu show a counter like
+  Samples; no counter is shown at 0.
 - Running a bundled sample no longer saves it as an analysis; the sample
   stays highlighted in the side menu. A re-run with an edited mode or
   metadata is saved as "<sample name> (edited)". Samples added to a project

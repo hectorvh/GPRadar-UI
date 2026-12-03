@@ -14,6 +14,7 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
 const SAMPLES: Sample[] = [
   { id: 'u', name: 'Utility (Mendeley)', kind: 'image', default_mode: 'detector', citation: 'Mojahid et al. (2025)', description: 'Real scan' },
+  { id: 'g', name: '400 MHz (gprMax)', kind: 'gprmax', default_mode: 'full', citation: 'Warren et al. (2016)', description: 'Simulated' },
 ]
 
 /** In-memory IndexedDB stand-in: what the library has saved. */
@@ -80,14 +81,24 @@ afterEach(() => {
   host.remove()
 })
 
-async function pickSample() {
-  const button = [...document.querySelectorAll<HTMLButtonElement>('nav .proj.sample')].find((b) => b.textContent?.includes('Utility'))
+/** A button of the setup panel by its text. */
+const panelButton = (text: string) => [...document.querySelectorAll<HTMLButtonElement>('aside button')].find((b) => b.textContent === text)
+
+/** Picks a sample in the side menu; nothing runs until a Run button is pressed. */
+async function chooseSample(name = 'Utility') {
+  const button = [...document.querySelectorAll<HTMLButtonElement>('nav .proj.sample')].find((b) => b.textContent?.includes(name))
   expect(button).toBeDefined()
   await act(async () => button!.click())
 }
 
-const rerunButton = () =>
-  [...document.querySelectorAll<HTMLButtonElement>('aside button')].find((b) => b.textContent === 'Re-run with these values')
+/** Picks the Utility sample (detector only) and presses Run detection. */
+async function pickSample() {
+  await chooseSample()
+  expect(runs).toHaveLength(0)
+  await act(async () => panelButton('Run detection')!.click())
+}
+
+const rerunButton = () => panelButton('Run detection')
 const input = (f: string) => document.getElementById(`m-${f}`) as HTMLInputElement
 const badge = (f: string) => document.querySelector(`label[for="m-${f}"] [data-source]`)?.textContent ?? null
 
@@ -112,7 +123,8 @@ describe('sample runs', () => {
     expect(document.querySelector('nav .proj.sample[aria-current="true"]')?.textContent).toContain('Utility')
     expect(document.querySelector('nav .proj-open[aria-current="true"]')).toBeNull()
 
-    // Running it again with the same setup saves nothing either.
+    // Running it again with the same setup is allowed, and saves nothing either.
+    expect(rerunButton()?.disabled).toBe(false)
     await rerun()
     await finishRun(1)
     expect(saved()).toEqual([legacy])
@@ -133,6 +145,7 @@ describe('sample runs', () => {
     expect(saved().find((a) => a.id === legacy.id)).toEqual(legacy)
 
     // From then on it is an ordinary analysis: another run updates it, no new one.
+    await setFrequency('300')
     await rerun()
     await finishRun(2)
     const after = saved().filter((a) => a.id !== legacy.id)
@@ -175,8 +188,8 @@ describe('setup of a shown result', () => {
     expect(panel.querySelector('[aria-label="Processing mode"]')!.compareDocumentPosition(input('frequency_mhz')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
-  it('enables "Re-run with these values" once a value changes, and sends what the user set', async () => {
-    expect(rerunButton()?.disabled).toBe(true)
+  it('re-runs the same input with Run detection, sending what the user set', async () => {
+    expect(rerunButton()?.disabled).toBe(false)
     await setFrequency('250')
     expect(badge('frequency_mhz')).toBe('you')
     expect(rerunButton()?.disabled).toBe(false)
@@ -186,11 +199,12 @@ describe('setup of a shown result', () => {
     expect(Object.keys(runs[1].req.metadata).sort()).toEqual(['frequency_mhz', 'velocity_m_ns'])
   })
 
-  it('a change of mode alone also enables Re-run and is sent', async () => {
+  it('a change of mode alone enables Run processing, and it is sent', async () => {
     const full = [...document.querySelectorAll<HTMLButtonElement>('[aria-label="Processing mode"] button')].find((b) => b.textContent === 'Full pipeline')!
     await act(async () => full.click())
-    expect(rerunButton()?.disabled).toBe(false)
-    await act(async () => rerunButton()!.click())
+    expect(panelButton('2 · Run detection')?.disabled).toBe(true)
+    expect(panelButton('1 · Run processing')?.disabled).toBe(false)
+    await act(async () => panelButton('1 · Run processing')!.click())
     expect(runs[1].req.mode).toBe('full')
   })
 
@@ -208,7 +222,6 @@ describe('setup of a shown result', () => {
     await act(async () => reset.click())
     expect(input('frequency_mhz').value).toBe('400')
     expect(badge('frequency_mhz')).toBe('default')
-    expect(rerunButton()?.disabled).toBe(true)
     expect([...document.querySelectorAll('aside button')].some((b) => b.textContent === 'Reset')).toBe(false)
   })
 })
@@ -243,8 +256,6 @@ describe('phones: setup sheet from the action bar while a result is shown', () =
     root = createRoot(host)
     await act(async () => root.render(<App />))
     for (let i = 0; i < 4; i++) await settle()
-    await pickSample()
-    await finishRun(0, RESOLVED)
   })
 
   afterEach(() => {
@@ -261,8 +272,16 @@ describe('phones: setup sheet from the action bar while a result is shown', () =
       b.click()
     })
   }
+  /** The Utility sample (detector only) run from the action bar: its result on screen. */
+  async function showUtilityResult() {
+    await chooseSample('Utility')
+    await tap(barButton('Run detection')!)
+    expect(runs).toHaveLength(1)
+    await finishRun(0, RESOLVED)
+  }
 
   it('Setup opens the sheet with the mode, the prefilled values and their sources', async () => {
+    await showUtilityResult()
     expect(document.querySelector('aside[aria-label="Processing and metadata"]')).toBeNull() // no sidebar on phones
     expect([...document.querySelectorAll('.action-bar button')].map((b) => b.textContent)).toEqual(['Setup', 'Export', 'New analysis'])
     expect(sheet().open).toBe(false)
@@ -272,10 +291,12 @@ describe('phones: setup sheet from the action bar while a result is shown', () =
     expect(sheet().querySelector('[aria-label="Processing mode"]')).not.toBeNull()
     expect((sheet().querySelector('#m-frequency_mhz') as HTMLInputElement).value).toBe('400')
     expect(badge('time_window_ns')).toBe('file')
-    expect([...sheet().querySelectorAll('button')].find((b) => b.textContent === 'Re-run with these values')?.disabled).toBe(true)
+    // the patch's Run buttons (re-run the same input at any time), as in the desktop panel
+    expect([...sheet().querySelectorAll('button')].find((b) => b.textContent === 'Run detection')?.disabled).toBe(false)
   })
 
   it('Escape closes the sheet and gives focus back to the Setup button', async () => {
+    await showUtilityResult()
     const setup = barButton('Setup')!
     await tap(setup)
     const field = sheet().querySelector('#m-frequency_mhz') as HTMLInputElement
@@ -288,6 +309,7 @@ describe('phones: setup sheet from the action bar while a result is shown', () =
   })
 
   it('an edited value turns Setup into Re-run, which runs with the edited metadata', async () => {
+    await showUtilityResult()
     await tap(barButton('Setup')!)
     await setFrequency('250')
     await act(async () => void sheet().querySelector('button[aria-label="Close"]')!.dispatchEvent(new MouseEvent('click', { bubbles: true })))
@@ -299,5 +321,104 @@ describe('phones: setup sheet from the action bar while a result is shown', () =
     expect(runs).toHaveLength(2)
     expect(runs[1].req).toMatchObject({ sampleId: 'u', metadata: { frequency_mhz: 250, velocity_m_ns: 0.12 } })
     expect(sheet().open).toBe(false) // runs directly, without opening the sheet
+  })
+
+  it('both together: Run processing, then the bar runs detection, then Setup opens the sheet', async () => {
+    const tab = (name: string) => [...document.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((t) => t.textContent === name)
+    await chooseSample('400 MHz')
+    expect(runs).toHaveLength(0)
+    await tap(barButton('Run processing')!)
+    expect(runs).toHaveLength(1)
+    expect(runs[0].req).toMatchObject({ sampleId: 'g', mode: 'full' })
+    await finishRun(0, { ...RESOLVED, mode: 'full' })
+
+    // processed radargram on screen: the bar's run button is now the next step
+    expect(tab('Preprocessing')?.getAttribute('aria-selected')).toBe('true')
+    expect(barButton('Setup')).toBeUndefined()
+    await tap(barButton('Run detection')!)
+    expect(runs).toHaveLength(1) // the detections came with the processed radargram
+    expect(tab('Detections')?.getAttribute('aria-selected')).toBe('true')
+    expect(document.querySelector('.det-card')).not.toBeNull()
+
+    // detections shown: Setup opens the sheet with the run's values
+    expect([...document.querySelectorAll('.action-bar button')].map((b) => b.textContent)).toEqual(['Setup', 'Export', 'New analysis'])
+    await tap(barButton('Setup')!)
+    expect(sheet().open).toBe(true)
+    expect(modal).toContain(sheet())
+    expect((sheet().querySelector('#m-frequency_mhz') as HTMLInputElement).value).toBe('400')
+  })
+})
+
+describe('two steps in the full pipeline', () => {
+  const tab = (name: string) => [...document.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((t) => t.textContent === name)
+
+  it('shows nothing below step 1 until a Run button is pressed', async () => {
+    await chooseSample('400 MHz')
+    expect(runs).toHaveLength(0)
+    expect(document.getElementById('viewer')).toBeNull()
+    expect(document.querySelector('main table')).toBeNull()
+  })
+
+  it('Run processing shows the processed radargram; Run detection then shows the detections', async () => {
+    await chooseSample('400 MHz')
+    expect(panelButton('2 · Run detection')?.disabled).toBe(true)
+    await act(async () => panelButton('1 · Run processing')!.click())
+    expect(runs).toHaveLength(1)
+    expect(runs[0].req).toMatchObject({ sampleId: 'g', mode: 'full' })
+    await finishRun(0, { ...runResult('sim.png'), mode: 'full' })
+
+    expect(document.getElementById('viewer')).not.toBeNull()
+    expect(tab('Preprocessing')?.getAttribute('aria-selected')).toBe('true')
+    expect(tab('Detections')?.getAttribute('aria-disabled')).toBe('true')
+    expect(document.querySelector('main table')).toBeNull()
+    expect(panelButton('1 · Run processing')?.disabled).toBe(false) // re-run with the same input
+    expect(panelButton('2 · Run detection')?.disabled).toBe(false)
+
+    await act(async () => panelButton('2 · Run detection')!.click())
+    expect(runs).toHaveLength(1) // the detections came with the processed radargram
+    expect(tab('Detections')?.getAttribute('aria-selected')).toBe('true')
+    expect(document.querySelector('main table tbody tr')).not.toBeNull()
+    expect(panelButton('2 · Run detection')?.disabled).toBe(true)
+  })
+
+  it('Ctrl + Enter runs the next step: processing, then detection', async () => {
+    await chooseSample('400 MHz')
+    await rerun()
+    expect(runs).toHaveLength(1)
+    await finishRun(0, { ...runResult('sim.png'), mode: 'full' })
+    expect(document.querySelector('main table')).toBeNull()
+    await rerun()
+    expect(runs).toHaveLength(1)
+    expect(document.querySelector('main table tbody tr')).not.toBeNull()
+  })
+
+  it('a changed value after processing needs processing again before detection', async () => {
+    await chooseSample('400 MHz')
+    await act(async () => panelButton('1 · Run processing')!.click())
+    await finishRun(0, { ...runResult('sim.png'), mode: 'full' })
+    await setFrequency('250')
+    expect(panelButton('2 · Run detection')?.disabled).toBe(true)
+    expect(panelButton('1 · Run processing')?.disabled).toBe(false)
+  })
+
+  it('Detector only has a single Run detection button', async () => {
+    await chooseSample('Utility')
+    expect(panelButton('Run detection')).toBeDefined()
+    expect(panelButton('1 · Run processing')).toBeUndefined()
+  })
+})
+
+describe('results replace step 1', () => {
+  it('hides step 1 while running and once a result is shown; the panel re-runs the same input', async () => {
+    await chooseSample('400 MHz')
+    expect(document.querySelector('section[aria-label="Input B-Scan"]')).not.toBeNull()
+    await act(async () => panelButton('1 · Run processing')!.click())
+    expect(document.querySelector('section[aria-label="Input B-Scan"]')).toBeNull()
+    await finishRun(0, { ...runResult('sim.png'), mode: 'full' })
+    expect(document.querySelector('section[aria-label="Input B-Scan"]')).toBeNull()
+    expect(document.getElementById('viewer')).not.toBeNull()
+    await act(async () => panelButton('1 · Run processing')!.click())
+    expect(runs).toHaveLength(2)
+    expect(runs[1].req).toMatchObject({ sampleId: 'g', mode: 'full' })
   })
 })

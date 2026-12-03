@@ -4,7 +4,7 @@ import { DownloadIcon, GearIcon, PlayIcon, PlusIcon } from './icons'
 
 type Props =
   /** Input chosen, before or during a run: Settings (bottom sheet) and Run detection. */
-  | { kind: 'setup'; run: RunState; canRun: boolean; onRun: () => void; onSettings: () => void }
+  | { kind: 'setup'; run: RunState; canRun: boolean; onRun: () => void; onSettings: () => void; label?: string }
   /** A project's New analysis: Settings and Run N B-scans. */
   | { kind: 'batch'; count: number; canRun: boolean; onRun: () => void; onSettings: () => void }
   /**
@@ -83,7 +83,7 @@ export function ActionBar(p: Props) {
       {settings}
       <button type="button" className="btn primary grow" disabled={!p.canRun || busy} aria-busy={busy} onClick={p.onRun}>
         {busy && <span className="spin" aria-hidden="true" />}
-        {runLabel(p.run)}
+        {p.label && p.run.status !== 'queued' && p.run.status !== 'uploading' && p.run.status !== 'running' ? p.label : runLabel(p.run)}
       </button>
     </div>
   )

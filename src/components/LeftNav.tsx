@@ -23,6 +23,9 @@ interface Props {
   /** Lists built by App (LibraryNav). */
   projectsNav: ReactNode
   analysesNav: ReactNode
+  /** Projects and independent analyses listed (not archived), for the section counters. */
+  projectCount: number
+  analysisCount: number
   /** Logo click: back to the home screen. */
   onHome: () => void
 }
@@ -73,7 +76,7 @@ function Section({
       <div className="sec-head">
         <button type="button" className="sec-toggle" aria-expanded={open} aria-controls={`sec-${id}`} onClick={onToggle}>
           <span className="sec-title">{title}</span>
-          {count != null && <span className="sec-count">{count}</span>}
+          {count != null && count > 0 && <span className="sec-count">{count}</span>}
           <span style={{ marginLeft: 'auto', display: 'inline-flex' }}>
             <ChevronIcon open={open} />
           </span>
@@ -103,6 +106,8 @@ export function LeftNav({
   showSamples,
   projectsNav,
   analysesNav,
+  projectCount,
+  analysisCount,
   onHome,
 }: Props) {
   const [query, setQuery] = useState('')
@@ -133,8 +138,8 @@ export function LeftNav({
         minHeight: drawer ? '100%' : 0,
         display: 'flex',
         flexDirection: 'column',
-        gap: 16,
-        padding: '14px 12px',
+        gap: 20,
+        padding: '18px 14px',
         borderRight: drawer ? 0 : '1px solid var(--border)',
         background: 'var(--nav)',
       }}
@@ -231,6 +236,7 @@ export function LeftNav({
           title="Projects"
           open={open.projects}
           onToggle={toggle('projects')}
+          count={projectCount}
           action={
             <button type="button" className="sec-action" aria-label="New project" title="New project" onClick={onNewProject}>
               <PlusIcon />
@@ -244,6 +250,7 @@ export function LeftNav({
           title="Analyses"
           open={open.analyses}
           onToggle={toggle('analyses')}
+          count={analysisCount}
           action={
             <button type="button" className="sec-action" aria-label="New analysis" title="New analysis" onClick={onNewAnalysis}>
               <PlusIcon />

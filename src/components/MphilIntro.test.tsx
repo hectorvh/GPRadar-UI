@@ -34,7 +34,7 @@ async function home(over: Parameters<typeof load>[0] = {}) {
   const { EmptyState } = await load(over)
   return dom(
     renderToStaticMarkup(
-      <EmptyState fileError={null} checking={false} showSamples samples={samples} onPickSample={noop} onFile={noop} waking={false} />,
+      <EmptyState showSamples samples={samples} onPickSample={noop} onFile={noop} infoInPanel={false} waking={false} />,
     ),
   )
 }
@@ -81,16 +81,12 @@ describe('home screen', () => {
     expect(doc.body.textContent).not.toContain('MPhil')
   })
 
-  it('puts the upload drop and the sample cards before the example figure', async () => {
+  it('has no upload drop, and puts the sample cards after the example figure', async () => {
     const doc = await home()
-    const drop = doc.querySelector('label.drop')
+    expect(doc.querySelector('label.drop')).toBeNull()
     const cards = [...doc.querySelectorAll('.sample-card')]
     const figure = doc.querySelector('figure.home-figure')
-    expect(drop).not.toBeNull()
     expect(cards.map((c) => c.textContent)).toEqual(['Utility (Mendeley)Real scan · image', '400 MHz (gprMax)Simulated · gprMax'])
-    expect(figure).not.toBeNull()
-    for (const el of [drop!, ...cards]) {
-      expect(el.compareDocumentPosition(figure!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    }
+    for (const el of cards) expect(figure!.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 })

@@ -9,7 +9,7 @@ import { GithubIcon } from './icons'
  */
 function TudLogo() {
   if (TUD_LOGO_MODE === 'text') return <span className="tud-text">TU Dublin</span>
-  const h = 52
+  const h = 68
   const w = Math.round((TUD_LOGO.width * h) / TUD_LOGO.height)
   return (
     <>
@@ -33,7 +33,7 @@ export function PrototypeBanner() {
           <a href={LINKS.github} target="_blank" rel="noopener noreferrer" className="quiet-link gh-inline">
             <GithubIcon /> hectorvh
           </a>{' '}
-          for his application to the TU Dublin MPhil project <strong>“AGV with GPR Sensor Fusion to Detect Subsurface Anomalies”</strong>.
+          for his application to the TU Dublin MPhil project <strong>“AGV with GPR Sensor Fusion to Detect Subsurface Anomalies”</strong>
         </span>
       </span>
     </div>

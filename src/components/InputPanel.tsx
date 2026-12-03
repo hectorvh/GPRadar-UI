@@ -1,11 +1,12 @@
 import type { RunState } from '../hooks/useRun'
 import { duration, shortRev } from '../lib/format'
-import { runLabel } from '../lib/runLabel'
 import type { MetaStrings, ShownMeta } from '../lib/metadata'
 import { sourceKind, type Source } from '../lib/source'
 import type { InputKind, MetaField, Mode } from '../lib/types'
 import { MetadataForm } from './MetadataForm'
 import { ModeToggle } from './ModeToggle'
+import type { RunSteps } from '../lib/runSteps'
+import { RunButtons } from './RunButtons'
 
 interface SetupProps {
   /** The chosen input (step 1 lives in the main column); used for mode warnings and Run info. */
@@ -20,12 +21,12 @@ interface SetupProps {
   onMeta: (f: MetaField, v: string) => void
   metaErrors: Partial<Record<MetaField, string>>
   run: RunState
-  onRun: () => void
-  canRun: boolean
+  /** Run processing / Run detection (single analysis). */
+  steps: RunSteps
   modelRevision: string | null
   /** The shown result's metadata: prefilled values and their source badges. */
   shownMeta: ShownMeta | null
-  /** Set while a result is shown: Run becomes "Re-run with these values", enabled once something changed. */
+  /** Set while a result is shown: Reset goes back to its mode and values once something changed. */
   rerun?: {
     /** Mode or a metadata value differs from the shown result. */
     changed: boolean
@@ -44,12 +45,14 @@ interface SetupProps {
 
 interface Props extends SetupProps {
   width: number
+  /** Set in the project window: the setup applies to the next B-scans added to the project. */
+  project?: { onAdd: () => void } | null
 }
 
 const row = { display: 'flex', justifyContent: 'space-between', gap: 8 } as const
 
 /** Right column on desktop and tablet. On phones the same fields sit in the bottom sheet (SetupFields). */
-export function InputPanel({ width, ...p }: Props) {
+export function InputPanel({ width, project, ...p }: Props) {
   return (
     <aside
       className="panel scroll inputpanel"
@@ -60,20 +63,36 @@ export function InputPanel({ width, ...p }: Props) {
         minHeight: 0,
         display: 'flex',
         flexDirection: 'column',
-        gap: 20,
-        padding: '18px 16px',
+        gap: 24,
+        padding: 'var(--panel-top) var(--panel-x) var(--panel-y)',
         background: 'var(--side)',
         borderLeft: '1px solid var(--border)',
       }}
     >
-      <SetupFields {...p} />
+      {project ? <ProjectSetup {...p} onAdd={project.onAdd} /> : <SetupFields {...p} />}
     </aside>
+  )
+}
+
+/** Project window: the processing and metadata used for the next B-scans added to the project. */
+function ProjectSetup(p: SetupProps & { onAdd: () => void }) {
+  return (
+    <>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <p className="sec-title">2 · Processing</p>
+        <ModeToggle mode={p.mode} onMode={p.onMode} kind={null} modes={p.modes} />
+        <p style={{ margin: 0, fontSize: 12, color: 'var(--muted)' }}>Applies to the next B-scans you add to this project</p>
+      </div>
+      <MetadataForm open={p.metaOpen} onToggle={p.onToggleMeta} values={p.meta} onChange={p.onMeta} errors={p.metaErrors} shown={null} />
+      <button type="button" className="btn primary" style={{ minHeight: 44, fontSize: 15 }} onClick={p.onAdd}>
+        Add B-scans
+      </button>
+    </>
   )
 }
 
 /** Steps 2 and 3, the Run button and Run info. */
 export function SetupFields(p: SetupProps) {
-  const busy = p.run.status === 'queued' || p.run.status === 'uploading' || p.run.status === 'running'
   const kind = sourceKind(p.source)
   const result = p.run.result
 
@@ -108,45 +127,15 @@ export function SetupFields(p: SetupProps) {
         >
           Run {p.batch.count || ''} B-scan{p.batch.count === 1 ? '' : 's'}
         </button>
-      ) : p.rerun ? (
+      ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-          <button
-            type="button"
-            className="btn primary"
-            style={{ minHeight: 44, fontSize: 15 }}
-            onClick={p.onRun}
-            disabled={!p.rerun.changed || !p.canRun || busy}
-            title={
-              !p.source
-                ? 'The uploaded file is not kept: upload it again to re-run'
-                : p.rerun.changed
-                  ? 'Run again with this mode and these values (Ctrl + Enter)'
-                  : 'Change the mode or a value to re-run'
-            }
-            aria-keyshortcuts="Control+Enter Meta+Enter"
-          >
-            Re-run with these values
-          </button>
-          {p.rerun.changed && (
+          <RunButtons steps={p.steps} run={p.run} />
+          {p.rerun?.changed && (
             <button type="button" className="linkbtn" style={{ alignSelf: 'flex-start' }} onClick={p.rerun.onReset}>
               Reset
             </button>
           )}
         </div>
-      ) : (
-        <button
-          type="button"
-          className="btn primary"
-          style={{ minHeight: 44, fontSize: 15 }}
-          onClick={p.onRun}
-          disabled={!p.canRun || busy}
-          aria-busy={busy}
-          title={p.source ? 'Run detection (Ctrl + Enter)' : 'Choose a file or a sample first'}
-          aria-keyshortcuts="Control+Enter Meta+Enter"
-        >
-          {busy && <span className="spin" aria-hidden="true" />}
-          {runLabel(p.run)}
-        </button>
       )}
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8, paddingTop: 12, borderTop: '1px solid var(--border)', fontSize: 12 }}>

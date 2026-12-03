@@ -14,12 +14,15 @@ const TABS: { stage: Stage; label: string }[] = [
 ]
 
 const PREPROCESSING_OFF = 'Preprocessing was not run (detector mode)'
+const DETECTIONS_OFF = 'Press Run detection to see the detections'
 
 interface Props {
   stage: Stage
   onStage: (s: Stage) => void
   /** False in detector mode: the Preprocessing tab stays in place but is disabled. */
   preprocessing: boolean
+  /** False after Run processing and before Run detection: the Detections tab is disabled. */
+  detections?: boolean
   /** id of the tab panel the tabs control. */
   controls: string
 }
@@ -31,9 +34,9 @@ export const STAGE_TAB_ID = 'stage-tab-'
  * Tab list above the radargram: one tab per pipeline stage. Arrow keys move between the
  * enabled tabs (Home / End to the first / last) and select them, as in the ARIA tabs pattern.
  */
-export function StageTabs({ stage, onStage, preprocessing, controls }: Props) {
+export function StageTabs({ stage, onStage, preprocessing, detections = true, controls }: Props) {
   const refs = useRef(new Map<Stage, HTMLButtonElement>())
-  const enabled = TABS.filter((t) => t.stage !== 'preprocessing' || preprocessing).map((t) => t.stage)
+  const enabled = TABS.filter((t) => (t.stage !== 'preprocessing' || preprocessing) && (t.stage !== 'detections' || detections)).map((t) => t.stage)
 
   const go = (s: Stage) => {
     onStage(s)
@@ -74,7 +77,7 @@ export function StageTabs({ stage, onStage, preprocessing, controls }: Props) {
             // A disabled tab keeps its place in the order; aria-disabled (not the
             // disabled attribute) so the tooltip still shows on hover.
             aria-disabled={off || undefined}
-            title={off ? PREPROCESSING_OFF : undefined}
+            title={off ? (s === 'detections' ? DETECTIONS_OFF : PREPROCESSING_OFF) : undefined}
             tabIndex={on ? 0 : -1}
             onClick={() => !off && onStage(s)}
           >

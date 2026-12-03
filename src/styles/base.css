@@ -26,7 +26,14 @@ a:hover { color: var(--text); }
 /* main column: top bar, scrolling content (and on phones the bottom action bar) */
 .main { flex: 999 1 560px; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .main-scroll { flex: 1; min-height: 0; }
-.main-inner { display: flex; flex-direction: column; gap: 16px; padding: 20px; max-width: 1200px; width: 100%; margin: 0 auto; }
+/* Page spacing, on an 8 px grid. --page-x/--page-y: space between the column edges and the content;
+   --panel-top: above the first line of the right panel;
+   --section-gap: between stacked blocks (banner, step 1, viewer, table). Tablets and phones below. */
+:root { --page-x: 32px; --page-y: 28px; --section-gap: 24px; --panel-x: 20px; --panel-y: 24px; --panel-top: 40px; --card-pad: 24px; }
+.main-inner {
+  display: flex; flex-direction: column; gap: var(--section-gap); padding: var(--page-y) var(--page-x) calc(var(--page-y) + 8px);
+  max-width: 1200px; width: 100%; margin: 0 auto;
+}
 
 /* buttons */
 .btn {
@@ -44,6 +51,8 @@ a.btn:hover { color: var(--text); }
 .btn.ghost:hover { background: var(--hover); }
 .btn:disabled, .btn[aria-disabled="true"] { cursor: not-allowed; opacity: .55; }
 .btn.primary:disabled:hover, .btn.signin[aria-disabled="true"]:hover { opacity: .55; }
+.run-buttons { display: flex; flex-direction: column; gap: 8px; }
+.run-buttons.inline { flex-direction: row; flex-wrap: wrap; }
 .btn.sm { min-height: 32px; padding: 0 10px; font-size: 13px; }
 .icon { width: 36px; padding: 0; }
 
@@ -195,7 +204,7 @@ input[type=range] { accent-color: var(--accent); width: 160px; }
 
 /* first screen (EmptyState) */
 .empty {
-  display: flex; flex-direction: column; gap: 22px; padding: 28px; border-radius: 12px;
+  display: flex; flex-direction: column; gap: var(--section-gap); padding: calc(var(--card-pad) + 4px); border-radius: 12px;
   background: var(--surface); border: 1px solid var(--border); transition: border-color .15s, box-shadow .15s;
 }
 .empty.over { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent); }
@@ -219,29 +228,37 @@ input[type=range] { accent-color: var(--accent); width: 160px; }
   border-radius: 50%; background: var(--primary); color: var(--primary-ink); font-size: 12px; font-weight: 600;
 }
 @media (prefers-reduced-motion: reduce) { .empty, .sample-card { transition: none; } }
+.home-intro { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.home-panel {
+  flex: 0 0 auto; min-height: 0; display: flex; flex-direction: column; gap: var(--section-gap); padding: var(--panel-top) var(--panel-x) var(--panel-y);
+  background: var(--side); border-left: 1px solid var(--border);
+}
+.home-panel .home-intro h2 { font-size: 19px !important; }
+.home-panel .home-intro p { font-size: 14px; }
+.home-panel .steps { grid-template-columns: minmax(0, 1fr); }
 
-/* home: prototype banner (TU Dublin MPhil application) and MPhil card */
+/* prototype banner (TU Dublin MPhil application): Home, analysis and project screens */
 .proto-banner {
-  display: flex; align-items: center; gap: 16px; padding: 12px 16px; margin: -6px -6px 0;
-  border-radius: 10px; background: var(--note-bg); border: 1px solid var(--border); font-size: 13px;
+  display: flex; align-items: center; gap: 24px; padding: 20px var(--card-pad);
+  border-radius: 10px; background: var(--note-bg); border: 1px solid var(--border); font-size: 15px; line-height: 1.45;
 }
 .tud-logo {
-  display: inline-flex; align-items: center; flex: 0 0 auto; min-height: 52px; padding-right: 16px; border-right: 1px solid var(--border);
+  display: inline-flex; align-items: center; flex: 0 0 auto; min-height: 68px; padding-right: 20px; border-right: 1px solid var(--border);
 }
-.tud-logo img { height: 52px; width: auto; display: block; }
+.tud-logo img { height: 68px; width: auto; display: block; }
 /* TUD_LOGO_MODE 'text': the name in the logo slot, same height, in the mark colour */
-.tud-text { display: inline-flex; align-items: center; height: 52px; font-size: 20px; font-weight: 700; white-space: nowrap; color: var(--logo-mark); }
+.tud-text { display: inline-flex; align-items: center; height: 68px; font-size: 22px; font-weight: 700; white-space: nowrap; color: var(--logo-mark); }
 .gh-inline { display: inline; }
-.gh-inline svg { width: 14px; height: 14px; vertical-align: -2px; }
+.gh-inline svg { width: 15px; height: 15px; vertical-align: -2px; }
 :root[data-theme="light"] .tud-dark, :root[data-theme="dark"] .tud-light { display: none; }
-.proto-text { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; min-width: 0; color: var(--text); }
+.proto-text { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0; color: var(--text); }
 .proto-badge {
   font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; padding: 2px 8px; border-radius: 999px;
   color: var(--accent); background: var(--sel); border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
 }
 .home-try { display: flex; flex-direction: column; gap: 22px; min-width: 0; }
 @media (max-width: 640px) {
-  .proto-banner { flex-direction: column; align-items: flex-start; gap: 10px; margin: 0; }
+  .proto-banner { flex-direction: column; align-items: flex-start; gap: 12px; padding: 16px; }
   .tud-logo { padding-right: 0; border-right: 0; }
 }
 
@@ -345,7 +362,7 @@ input[type=range] { accent-color: var(--accent); width: 160px; }
 
 /* step 1 (input) in the main column */
 .input-step { display: flex; flex-direction: column; gap: 10px; }
-.input-step.card { padding: 16px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); }
+.input-step.card { padding: var(--card-pad); border-radius: 12px; background: var(--surface); border: 1px solid var(--border); }
 
 /* project window */
 .project-view {
@@ -494,6 +511,7 @@ input[type=range] { accent-color: var(--accent); width: 160px; }
 
 /* Phones and tablets: touch sizes (at least 44 x 44 px) and no hover-only controls. */
 @media (max-width: 1024px) {
+  :root { --page-x: 24px; --page-y: 24px; --section-gap: 20px; --panel-x: 16px; --panel-y: 20px; --panel-top: 32px; --card-pad: 20px; }
   .btn, .btn.sm, .seg button, .tab, .proj, .proj-open, .sec-toggle, .menu-item, .title-btn, .title-input, .crumb, .field input { min-height: 44px; }
   .icon, .btn.sm.icon, .btn.icon.signin-min, .title-menu { width: 44px; min-height: 44px; }
   .proj-dots, .sec-action { width: 44px; height: 44px; margin-right: 0; }
@@ -529,10 +547,11 @@ input[type=range] { accent-color: var(--accent); width: 160px; }
   .app { display: block; height: auto; min-height: 100dvh; overflow: visible; }
   .main { min-height: 100dvh; }
   .main-scroll { flex: 1 0 auto; overflow: visible; }
-  .main-inner { padding: 12px; gap: 12px; }
+  :root { --page-x: 16px; --page-y: 16px; --section-gap: 16px; --card-pad: 16px; }
+  .main-inner { padding: var(--page-y) var(--page-x); gap: var(--section-gap); }
 
 
-  .empty { padding: 16px; gap: 18px; }
+  .empty { padding: 20px; gap: 20px; }
   .viewer { scroll-margin-top: 64px; }
 
   .project-view { padding: 14px; }
