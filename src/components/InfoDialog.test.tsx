@@ -2,6 +2,7 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { LINKS } from '../lib/links'
 import { InfoDialog } from './InfoDialog'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -25,20 +26,22 @@ afterEach(() => {
   host.remove()
 })
 
+const linkTo = (href: string) => document.querySelector(`dialog[open] a[href="${href}"]`)
+
 describe('InfoDialog', () => {
-  it('ends with the research prototype note and the Limitations, with the test figures', () => {
+  it('lists each open-source part with its link and licence', () => {
     act(() => root.render(<InfoDialog open onClose={() => {}} />))
-    const dialog = document.querySelector('dialog[open]')!
-    const section = dialog.querySelector('section[aria-labelledby="info-limits"]')!
-    expect(section).not.toBeNull()
-    // the last block of the dialog
-    expect(section.parentElement!.lastElementChild).toBe(section)
-    const text = section.textContent!
-    expect(text).toContain('Research prototype. Detections can be missed or wrong. In tests it found about 90% of buried utilities and 50% of voids*')
-    expect(text).toContain('Limitations')
-    expect(text).toContain('Locked test set of 83 real scans from the Mendeley dataset (Mojahid et al. 2025), confidence ≥ 0.25, IoU 0.5')
-    expect(text).toContain('recall 0.90 for utilities and 0.51 for voids, about 0.55 false boxes per scan')
-    expect(text).toContain('mAP@0.5 of the shipped model 0.79')
-    expect(text).toContain('Verify results independently.')
+    const items = [...document.querySelectorAll('dialog[open] li')].map((li) => li.textContent)
+    expect(items).toEqual(['Study pipelineAGPL-3.0', 'Web appMIT', 'APIAGPL-3.0', 'Hugging FaceAGPL-3.0'])
+    expect(linkTo(LINKS.model)?.textContent).toBe('Hugging Face')
+    expect(linkTo(LINKS.uiLicense)?.textContent).toBe('MIT')
+    expect(linkTo(LINKS.docs)?.textContent).toBe('Documentation')
+  })
+
+  it('credits both data sources, each with its DOI link', () => {
+    act(() => root.render(<InfoDialog open onClose={() => {}} />))
+    expect(linkTo(LINKS.dataset)?.textContent).toBe('DOI 10.17632/ww7fd9t325.1')
+    expect(linkTo(LINKS.gprmax)?.textContent).toBe('gprMax')
+    expect(linkTo(LINKS.gprmaxPaper)?.textContent).toBe('DOI 10.1016/j.cpc.2016.08.020')
   })
 })

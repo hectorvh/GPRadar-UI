@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.0.0 (Unreleased)
+
+### Changed
+- About box: plainer description and one row per open-source part
+  (documentation, study pipeline, web app, API, Hugging Face model) with its
+  licence. The *Project README* link is gone; the documentation site replaces
+  it. The simulated-data credit is on its own line and links gprMax and its
+  paper (DOI 10.1016/j.cpc.2016.08.020). The Research prototype and
+  Limitations note moved out of the About box; it stays in the side menu.
+- Run footer in the right panel: the line above the buttons is replaced by a
+  soft blurred fade, so the scrolling content melts into the footer.
+
 ## 1.3.0 (2026-12-03)
 
 ### Added

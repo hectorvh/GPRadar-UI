@@ -1,79 +1,78 @@
 import { LINKS } from '../lib/links'
 import { Dialog } from './Dialog'
-import { LogoIcon, WarnIcon } from './icons'
+import { LogoIcon } from './icons'
 
 const ext = { target: '_blank', rel: 'noopener noreferrer' } as const
 
-/**
- * About, licences, data credits and the prototype's limits (the same note the side menu has;
- * phones have no side menu). Opened from the info button in the top bar.
- */
+/** Open-source parts of the project, each with its licence. */
+const PARTS: { label: string; href: string; license: string; licenseHref?: string }[] = [
+  { label: 'Study pipeline', href: LINKS.gpradar, license: 'AGPL-3.0', licenseHref: LINKS.gpradarLicense },
+  { label: 'Web app', href: LINKS.ui, license: 'MIT', licenseHref: LINKS.uiLicense },
+  { label: 'API', href: LINKS.api, license: 'AGPL-3.0', licenseHref: LINKS.apiLicense },
+  { label: 'Hugging Face', href: LINKS.model, license: 'AGPL-3.0' },
+]
+
+/** About, licences and data credits. Opened from the info button in the top bar. */
 export function InfoDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   return (
     <Dialog open={open} onClose={onClose} title="About GPRadar" width={480} fullOnPhone>
       <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
         <LogoIcon size={40} />
         <p style={{ color: 'var(--muted)', fontSize: 13 }}>
-          Research prototype that detects hyperbolas (buried pipes, cables, voids) in ground-penetrating radar B-scans with a YOLO model.
+          Upload a ground-penetrating radar (GPR) scan, and GPRadar marks the hyperbola-shaped echoes that buried
+          pipes, cables and voids produce. The detection model is YOLO, trained on real GPR scans.
         </p>
       </div>
+
       <div className="info-block">
-        <p>
-          GPRadar is open source ·{' '}
-          <a href={LINKS.uiLicense} {...ext}>
-            License (MIT)
-          </a>{' '}
-          ·{' '}
-          <a href={LINKS.api} {...ext}>
-            API source (AGPL-3.0)
+        {/* Same two columns as the list, so Documentation lines up with Web app and Hugging Face. */}
+        <div className="info-links">
+          <p className="sec-title">Open source</p>
+          <a href={LINKS.docs} {...ext}>
+            Documentation
           </a>
-        </p>
-        <p style={{ display: 'flex', gap: 16, flexWrap: 'wrap' }}>
-          <a href={LINKS.gpradar} {...ext}>
-            GitHub repository
-          </a>
-          <a href={LINKS.model} {...ext}>
-            Model (Hugging Face)
-          </a>
-          <a href={LINKS.readme} {...ext}>
-            Project README
-          </a>
-          {LINKS.linkedin && (
-            <a href={LINKS.linkedin} {...ext}>
-              LinkedIn
-            </a>
-          )}
-        </p>
+        </div>
+        <ul className="info-links">
+          {PARTS.map((p) => (
+            <li key={p.label}>
+              <a href={p.href} {...ext}>
+                {p.label}
+              </a>
+              <span className="info-license">
+                {p.licenseHref ? (
+                  <a href={p.licenseHref} {...ext}>
+                    {p.license}
+                  </a>
+                ) : (
+                  p.license
+                )}
+              </span>
+            </li>
+          ))}
+        </ul>
       </div>
+
       <div className="info-block">
         <p className="sec-title">Data</p>
         <p>
-          Real-scan samples: Mojahid et al. (2025), Mendeley Data,{' '}
+          Real scans: Mojahid et al. (2025), Mendeley Data,{' '}
           <a href={LINKS.dataset} {...ext}>
             DOI 10.17632/ww7fd9t325.1
           </a>
-          , CC BY 4.0. Synthetic samples simulated with gprMax (Warren et al. 2016).
+          , CC BY 4.0.
+        </p>
+        <p>
+          Simulated scans:{' '}
+          <a href={LINKS.gprmax} {...ext}>
+            gprMax
+          </a>{' '}
+          (Warren et al. 2016),{' '}
+          <a href={LINKS.gprmaxPaper} {...ext}>
+            DOI 10.1016/j.cpc.2016.08.020
+          </a>
+          .
         </p>
       </div>
-      <section className="info-block" aria-labelledby="info-limits">
-        <p className="sec-title" id="info-limits">
-          Research prototype
-        </p>
-        <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
-          <WarnIcon />
-          <p style={{ margin: 0 }}>
-            <strong>Research prototype.</strong> Detections can be missed or wrong. In tests it found about 90% of buried utilities and 50% of
-            voids*
-          </p>
-        </div>
-        <p className="sec-title">Limitations</p>
-        <p>
-          * Locked test set of 83 real scans from the Mendeley dataset (Mojahid et al. 2025), confidence ≥ 0.25, IoU 0.5: recall 0.90 for
-          utilities and 0.51 for voids, about 0.55 false boxes per scan (mean of three training seeds); mAP@0.5 of the shipped model 0.79.
-          The model was trained on real Mendeley scans only, so accuracy drops on data unlike them (other antennas, soils, processing), and
-          depths assume a single constant velocity. Verify results independently.
-        </p>
-      </section>
     </Dialog>
   )
 }

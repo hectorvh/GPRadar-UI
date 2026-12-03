@@ -60,7 +60,14 @@ a.btn:hover { color: var(--text); }
   --foot-l: var(--panel-x); --foot-r: var(--panel-x); --foot-y: var(--panel-y);
   position: sticky; bottom: calc(-1 * var(--foot-y)); z-index: 1; display: flex; flex-direction: column; gap: 6px;
   margin: 0 calc(-1 * var(--foot-r)) calc(-1 * var(--foot-y)) calc(-1 * var(--foot-l)); padding: 12px var(--foot-r) var(--foot-y) var(--foot-l);
-  background: var(--side); border-top: 1px solid var(--border);
+  background: var(--side);
+}
+/* Soft edge above the footer instead of a line: content scrolling under it blurs and fades out. */
+.run-footer::before {
+  content: ""; position: absolute; left: 0; right: 0; bottom: 100%; height: 28px; pointer-events: none;
+  background: linear-gradient(to bottom, transparent, var(--side));
+  -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px);
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000); mask-image: linear-gradient(to bottom, transparent, #000);
 }
 .btn.sm { min-height: 32px; padding: 0 10px; font-size: 13px; }
 .icon { width: 36px; padding: 0; }
@@ -327,6 +334,13 @@ input[type=range] { accent-color: var(--accent); width: 160px; }
 .dialog-body { display: flex; flex-direction: column; gap: 16px; padding: 18px 20px 20px; }
 .dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .info-block { display: flex; flex-direction: column; gap: 8px; padding-top: 14px; border-top: 1px solid var(--border); font-size: 13px; }
+/* About box: software links in a two-column grid, licence as a small muted tag under each name */
+.info-links { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 12px 24px; }
+.info-links .sec-title { align-self: center; }
+.info-links li { display: flex; flex-direction: column; gap: 2px; }
+.info-license { font-size: 11px; letter-spacing: .02em; color: var(--muted); }
+.info-license a { color: inherit; }
+.info-license a:hover { color: var(--text); }
 .or { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--muted); }
 .or::before, .or::after { content: ""; flex: 1; height: 1px; background: var(--border); }
 
