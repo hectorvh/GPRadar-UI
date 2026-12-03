@@ -1,5 +1,6 @@
 /** Inline SVG icons from the mockup (decorative: aria-hidden). */
 import type { CSSProperties } from 'react'
+import type { InputKind } from '../lib/types'
 import {
   LOGO_BRACKETS,
   LOGO_HYPERBOLA,
@@ -56,8 +57,11 @@ export const ProjectIcon = ({ size = 16 }: { size?: number }) => (
   </svg>
 )
 
-/** Mini icon: a bundled sample (a scan in a frame); dashed hyperbola = simulated with gprMax. */
-export const SampleIcon = ({ size = 16, simulated = false }: { size?: number; simulated?: boolean }) => (
+/**
+ * Mini icon: a bundled sample (a scan in a frame); dashed hyperbola = simulated with gprMax.
+ * Pass the sample's kind: only gprmax is simulated (an image or a field record is real data).
+ */
+export const SampleIcon = ({ size = 16, kind, simulated = kind === 'gprmax' }: { size?: number; kind?: InputKind; simulated?: boolean }) => (
   <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true" style={mini()}>
     <rect x="4" y="5" width="24" height="22" rx="4" />
     <path d={MINI_SAMPLE_HYPERBOLA} strokeDasharray={simulated ? '3 3.2' : undefined} />

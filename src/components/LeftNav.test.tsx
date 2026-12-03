@@ -2,6 +2,7 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Sample } from '../lib/types'
 import { LeftNav } from './LeftNav'
 
 declare global {
@@ -23,7 +24,7 @@ afterEach(() => {
   host.remove()
 })
 
-function render(variant: 'column' | 'drawer', counts = { projects: 0, analyses: 0 }, onAddSamples?: () => void) {
+function render(variant: 'column' | 'drawer', counts = { projects: 0, analyses: 0 }, onAddSamples?: () => void, samples: Sample[] = []) {
   const onNewAnalysis = vi.fn()
   const onNewProject = vi.fn()
   act(() =>
@@ -31,7 +32,7 @@ function render(variant: 'column' | 'drawer', counts = { projects: 0, analyses: 
       <LeftNav
         variant={variant}
         width={260}
-        samples={{ status: 'ok', samples: [] }}
+        samples={{ status: 'ok', samples }}
         activeSampleId={null}
         onPickSample={() => {}}
         onNewAnalysis={onNewAnalysis}
@@ -107,5 +108,19 @@ describe('section counters', () => {
   it('hides a counter when it is 0 (samples included)', () => {
     render('column', { projects: 0, analyses: 3 })
     expect(counts()).toEqual(['3'])
+  })
+})
+
+describe('LeftNav sample icons', () => {
+  const sample = (id: string, kind: Sample['kind']): Sample => ({ id, name: id, kind, default_mode: 'full', citation: '', description: '' })
+
+  it('draws the dashed (simulated) icon only for gprMax samples', () => {
+    render('column', undefined, undefined, [sample('img', 'image'), sample('sim', 'gprmax'), sample('usgs', 'field')])
+    const dashed = [...host.querySelectorAll('nav .proj.sample')].map((b) => [b.getAttribute('aria-describedby'), !!b.querySelector('svg [stroke-dasharray]')])
+    expect(dashed).toEqual([
+      ['cite-img', false],
+      ['cite-sim', true],
+      ['cite-usgs', false],
+    ])
   })
 })

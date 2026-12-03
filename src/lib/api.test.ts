@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { buildRunForm, processingFields, supportsCircles } from './api'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ApiError, buildRunForm, getSamples, processingFields, supportsCircles } from './api'
 import { DEFAULT_STEP_CHOICE, type StepChoice } from './types'
 
 describe('supportsCircles (api_version from /health)', () => {
@@ -67,5 +67,45 @@ describe('processing form fields', () => {
     expect(processingFields(choice({ enabled: ['dewow'] }), 'gprmax', 'full', false)).toEqual({})
     expect(processingFields(choice(), 'image', 'full', true)).toEqual({})
     expect(processingFields(choice({ enabled: ['time_zero', 'dewow', 'gain'] }), 'image', 'full', true).steps).toEqual(['dewow', 'gain'])
+  })
+})
+
+describe('getSamples (catalog)', () => {
+  const featured = [{ id: 'u', name: 'Utility', featured: true }]
+  const all = [...featured, { id: 'c', name: 'Catalog', featured: false }]
+  const reply = (status: number, body: unknown) => ({ ok: status < 300, status, json: async () => body })
+  const paths: string[] = []
+
+  /** A server: answers each path with the given status and body. */
+  function server(routes: Record<string, [number, unknown]>) {
+    paths.length = 0
+    vi.stubGlobal('fetch', async (url: string) => {
+      const path = url.replace(/^https?:\/\/[^/]+/, '')
+      paths.push(path)
+      const [status, body] = routes[path] ?? [404, { error: { code: 'not_found', message: 'Not Found' } }]
+      return reply(status, body)
+    })
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('asks for the catalog too (API 2.1)', async () => {
+    server({ '/samples?include=catalog': [200, all], '/samples': [200, featured] })
+    expect(await getSamples()).toEqual(all)
+    expect(paths).toEqual(['/samples?include=catalog'])
+  })
+
+  it('asks again without the query when an older API answers 400', async () => {
+    server({ '/samples?include=catalog': [400, { error: { code: 'bad_request', message: 'unknown query parameter' } }], '/samples': [200, featured] })
+    expect(await getSamples()).toEqual(featured)
+    expect(paths).toEqual(['/samples?include=catalog', '/samples'])
+  })
+
+  it('does not ask again on other errors', async () => {
+    server({ '/samples?include=catalog': [500, { error: { code: 'internal_error', message: 'boom' } }], '/samples': [200, featured] })
+    await expect(getSamples()).rejects.toBeInstanceOf(ApiError)
+    expect(paths).toEqual(['/samples?include=catalog'])
   })
 })

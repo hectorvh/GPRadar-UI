@@ -33,6 +33,8 @@
   added to the project, and *Add B-scans*.
 - **+** in Samples: add more samples from the GPRadar repository, each with a
   stored result.
+- Sample kind "Field data · raw record" (e.g. the USGS Dinner Point Ave
+  sample), with its own label and icon.
 - *Migration* tab, between Detections and Depth. The migrated image on the
   depth axis, at 1:1 when distance is in metres, with faint detection boxes
   and markers at the circle tops and the migrated foci. A note on how to

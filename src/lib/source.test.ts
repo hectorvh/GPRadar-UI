@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { shortCitation } from './source'
+import { sampleKindLabel, shortCitation } from './source'
 
 describe('shortCitation', () => {
   it('keeps author, year and licence of a long dataset citation', () => {
@@ -14,5 +14,13 @@ describe('shortCitation', () => {
 
   it('drops the licence part when there is none', () => {
     expect(shortCitation('Doe (2020), Some data, Zenodo.')).toBe('Doe (2020)')
+  })
+})
+
+describe('sampleKindLabel', () => {
+  it('names the three kinds of sample data', () => {
+    expect(sampleKindLabel('image')).toBe('Real scan · image')
+    expect(sampleKindLabel('gprmax')).toBe('Simulated · gprMax')
+    expect(sampleKindLabel('field')).toBe('Field data · raw record')
   })
 })

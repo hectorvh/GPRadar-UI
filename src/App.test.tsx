@@ -31,7 +31,7 @@ const SAMPLES: Sample[] = [
   { id: 'n', name: 'Missing store (gprMax)', kind: 'gprmax', default_mode: 'full', citation: '', description: '', has_stored_result: true },
 ]
 
-/** A catalog sample (featured: false). Included in GET /samples only when includeCatalog is set. */
+/** A catalog sample (featured: false). Listed by GET /samples?include=catalog only when includeCatalog is set. */
 const CATALOG: Sample = {
   id: 'c',
   name: 'Catalog wall (gprMax)',
@@ -44,7 +44,24 @@ const CATALOG: Sample = {
   featured: false,
   has_stored_result: true,
 }
+/** True: an API 2.1 (knows ?include=catalog). False: an older API, which answers that query with 400. */
 let includeCatalog = false
+/** The /samples paths the app asked for, in order. */
+const samplesRequests: string[] = []
+
+// The real getSamples runs; only the server is stubbed. A 2.1 API lists only the featured
+// samples on plain /samples, and the catalog too with ?include=catalog.
+vi.stubGlobal('fetch', async (url: string) => {
+  const path = url.replace(/^https?:\/\/[^/]+/, '')
+  if (!path.startsWith('/samples')) throw new TypeError('no server in tests')
+  samplesRequests.push(path)
+  const reply = (status: number, body: unknown) => ({ ok: status < 300, status, json: async () => body })
+  if (path === '/samples?include=catalog') {
+    return includeCatalog ? reply(200, [...SAMPLES, CATALOG]) : reply(400, { error: { code: 'bad_request', message: 'unknown query parameter: include' } })
+  }
+  if (path === '/samples') return reply(200, SAMPLES)
+  return reply(404, { error: { code: 'not_found', message: 'Not Found' } })
+})
 
 /** GET /samples/{id}/result: 's' and 'c' answer, 'w' never does (still loading), anything else 404 (older API). */
 const sampleResultCalls: string[] = []
@@ -73,10 +90,19 @@ vi.mock('./lib/api', async (importOriginal) => {
       return Promise.reject(new api.ApiError(404, 'not_found', 'Not Found'))
     },
     getHealth: async () => ({ status: 'ok', api_version: apiVersion, model: { repo: 'r', file: 'f', revision: 'abc', sha256: 's' } }),
-    getSamples: async () => (includeCatalog ? [...SAMPLES, CATALOG] : SAMPLES),
     postRun: (req: RunRequest) => new Promise<RunResponse>((finish) => runs.push({ req, finish })),
   }
 })
+
+/** The tab each annotated PNG was asked for. The canvas is not drawn (jsdom has none), so it rejects. */
+const pngCalls: { stage: string | undefined; detected: boolean | undefined }[] = []
+vi.mock('./lib/exportPng', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./lib/exportPng')>()),
+  annotatedPng: (_r: RunResponse, _t: number, stage?: string, detected?: boolean) => {
+    pngCalls.push({ stage, detected })
+    return Promise.reject(new Error('no canvas in jsdom'))
+  },
+}))
 
 const { default: App } = await import('./App')
 
@@ -110,6 +136,7 @@ const rerun = () => act(async () => void window.dispatchEvent(new KeyboardEvent(
 
 beforeEach(async () => {
   includeCatalog = false
+  samplesRequests.length = 0
   db.analyses = new Map([[legacy.id, structuredClone(legacy)]])
   db.projects = new Map()
   runs.length = 0
@@ -574,6 +601,54 @@ describe('stored sample results (API 2.1)', () => {
     await settle()
   }
 
+  it('the annotated PNG is the tab on screen', async () => {
+    await showStored()
+    const png = () => [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'Annotated PNG')!
+    pngCalls.length = 0
+    await act(async () => png().click())
+    await act(async () => tab('Depth')!.click())
+    await act(async () => png().click())
+    await act(async () => tab('Input')!.click())
+    await act(async () => png().click())
+    expect(pngCalls).toEqual([
+      { stage: 'detections', detected: true },
+      { stage: 'depth', detected: true },
+      { stage: 'input', detected: true },
+    ])
+  })
+
+  it('the Pipe location table has CSV and Annotated PNG on desktop; the PNG is that tab', async () => {
+    apiVersion = '2.1.0'
+    act(() => root.unmount())
+    root = createRoot(host)
+    await act(async () => root.render(<App />))
+    for (let i = 0; i < 4; i++) await settle()
+    try {
+      await showStored()
+      await act(async () => tab('Pipe location')!.click())
+      const section = document.querySelector('section[aria-label="Pipe location"]')
+      expect(section).not.toBeNull()
+      const button = (text: string) => [...section!.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === text)
+      expect(button('CSV')).toBeDefined()
+      expect(button('Annotated PNG')).toBeDefined()
+
+      pngCalls.length = 0
+      await act(async () => button('Annotated PNG')!.click())
+      expect(pngCalls).toEqual([{ stage: 'pipes', detected: true }])
+
+      // jsdom has no object URLs: catch the CSV blob instead
+      const blobs: Blob[] = []
+      const created = vi.spyOn(URL, 'createObjectURL').mockImplementation((b) => (blobs.push(b as Blob), 'blob:csv'))
+      URL.revokeObjectURL = () => {}
+      await act(async () => button('CSV')!.click())
+      created.mockRestore()
+      expect(blobs).toHaveLength(1)
+      expect(await blobs[0].text()).toContain(',circle_x_m,')
+    } finally {
+      apiVersion = '1.1.1'
+    }
+  })
+
   it('shows the stored result at once, with every tab and the table, and starts no run', async () => {
     await showStored()
     expect(sampleResultCalls).toEqual(['s'])
@@ -687,9 +762,21 @@ describe('add catalog samples', () => {
 
   it('hides + when the API lists no catalog samples', async () => {
     includeCatalog = false
+    samplesRequests.length = 0
     await remount()
     expect(addButton()).toBeNull()
     expect(navNames().some((n) => n.includes('Catalog wall'))).toBe(false)
+    // an API older than 2.1 answers 400 to ?include=catalog; plain /samples still lists the samples
+    expect(samplesRequests).toEqual(['/samples?include=catalog', '/samples'])
+    expect(navNames().some((n) => n.includes('Utility'))).toBe(true)
+  })
+
+  it('shows + with a 2.1 API, whose plain /samples lists only the featured samples', async () => {
+    samplesRequests.length = 0
+    await remount()
+    // the catalog comes from ?include=catalog alone; plain /samples is not asked for
+    expect(samplesRequests).toEqual(['/samples?include=catalog'])
+    expect(addButton()).not.toBeNull()
   })
 
   it('adding one shows it after the featured samples, in the list and on Home, and counts it', async () => {

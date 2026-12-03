@@ -99,8 +99,18 @@ export function getHealth(signal?: AbortSignal, timeoutMs = 20_000) {
   return getJson<Health>('/health', timeoutMs, signal)
 }
 
-export function getSamples(signal?: AbortSignal) {
-  return getJson<Sample[]>('/samples', 20_000, signal)
+/**
+ * GET /samples?include=catalog: the featured samples and the catalog (API 2.1; plain /samples
+ * lists only the featured ones). An API older than 2.1 answers 400 to the query, so ask again
+ * without it.
+ */
+export async function getSamples(signal?: AbortSignal) {
+  try {
+    return await getJson<Sample[]>('/samples?include=catalog', 20_000, signal)
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 400) return getJson<Sample[]>('/samples', 20_000, signal)
+    throw e
+  }
 }
 
 /**

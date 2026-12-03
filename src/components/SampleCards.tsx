@@ -28,7 +28,7 @@ export function SampleCards({ samples, onPickSample, waking, label }: Props) {
             const body = (
               <>
                 <span className="sample-card-icon">
-                  <SampleIcon simulated={s.kind !== 'image'} />
+                  <SampleIcon kind={s.kind} />
                 </span>
                 <span style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0, flex: 1, textAlign: 'left' }}>
                   <span style={{ fontWeight: 600 }}>{s.name}</span>

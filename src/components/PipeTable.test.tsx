@@ -10,7 +10,7 @@ const noop = () => {}
 const dom = (html: string) => new DOMParser().parseFromString(html, 'text/html')
 
 function table(shown: Detection[], velocity: number | null) {
-  const doc = dom(renderToStaticMarkup(<PipeTable shown={shown} depthVelocity_m_ns={velocity} selectedId={null} scrollToId={null} onSelect={noop} />))
+  const doc = dom(renderToStaticMarkup(<PipeTable shown={shown} depthVelocity_m_ns={velocity} selectedId={null} scrollToId={null} onSelect={noop} onCsv={noop} onPng={noop} exporting={false} />))
   const rows = [...doc.querySelectorAll('tbody tr')].map((tr) => ({
     id: tr.querySelector('button')?.textContent,
     conf: tr.querySelector('[data-field="conf"]')?.textContent,

@@ -5,7 +5,8 @@
  */
 
 export type Mode = 'full' | 'detector'
-export type InputKind = 'image' | 'gprmax'
+/** field (API 2.1): a raw record from a real survey, e.g. a catalog sample. */
+export type InputKind = 'image' | 'gprmax' | 'field'
 /** Where a metadata value came from. "sample" (2.0): the bundled sample's manifest (may be assumed). */
 export type MetaSource = 'file' | 'user' | 'sample' | 'default'
 

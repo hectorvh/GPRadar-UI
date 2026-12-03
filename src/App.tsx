@@ -42,7 +42,7 @@ import { useSettings } from './hooks/useSettings'
 import { useTheme } from './hooks/useTheme'
 import { currentAccount } from './lib/auth'
 import { TABLET_PANEL_W } from './lib/breakpoints'
-import { detectionsToCsv, downloadBlob, exportFilename } from './lib/csv'
+import { csvContext, detectionsToCsv, downloadBlob, exportFilename } from './lib/csv'
 import { THRESHOLD_DEFAULT, filterByThreshold } from './lib/detections'
 import { annotatedPng } from './lib/exportPng'
 import { analysesOf, editedSampleName, independentAnalyses, newId, nextName, sameSteps, singleRunOutcome, type Analysis, type Project, type RunSetup } from './lib/library'
@@ -539,21 +539,16 @@ export default function App() {
   // ---- exports ----
   const exportCsvFor = (r: RunResponse, thr: number, label: string) => {
     const now = new Date()
-    const csv = detectionsToCsv(r.detections, {
-      mode: r.mode,
-      revision: r.model.revision,
-      threshold: thr,
-      velocity: r.metadata.velocity_m_ns.value,
-      date: now,
-    })
+    const csv = detectionsToCsv(r.detections, csvContext(r, thr, now))
     downloadBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), exportFilename(label, now, 'csv'))
   }
 
-  const exportPngFor = async (r: RunResponse, thr: number, label: string) => {
+  /** The annotated PNG of one tab: the one on screen for the shown result, Detections from a menu. */
+  const exportPngFor = async (r: RunResponse, thr: number, label: string, tab: Stage = 'detections', tabDetected = true) => {
     setExporting(true)
     setNotice(null)
     try {
-      downloadBlob(await annotatedPng(r, thr), exportFilename(label, new Date(), 'png'))
+      downloadBlob(await annotatedPng(r, thr, tab, tabDetected), exportFilename(label, new Date(), 'png'))
     } catch {
       setNotice('The annotated PNG could not be created in this browser')
     } finally {
@@ -700,7 +695,7 @@ export default function App() {
     if (result) exportCsvFor(result, threshold, name ?? result.input.filename)
   }
   const onPng = () => {
-    if (result) void exportPngFor(result, threshold, name ?? result.input.filename)
+    if (result) void exportPngFor(result, threshold, name ?? result.input.filename, stage, detected)
   }
 
   const select = (from: 'box' | 'row') => (id: number) => {
@@ -1162,6 +1157,9 @@ export default function App() {
                           selectedId={selectedId}
                           scrollToId={current?.from === 'box' ? current.id : null}
                           onSelect={select('row')}
+                          onCsv={onCsv}
+                          onPng={onPng}
+                          exporting={exporting}
                         />
                       )
                     ) : phone ? (

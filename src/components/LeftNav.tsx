@@ -231,7 +231,7 @@ export function LeftNav({
                     onClick={() => onPickSample(s)}
                     style={removable ? { width: '100%', paddingRight: 36 } : undefined}
                   >
-                    <SampleIcon simulated={s.kind !== 'image'} />
+                    <SampleIcon kind={s.kind} />
                     <span style={{ display: 'flex', flexDirection: 'column', minWidth: 0, gap: 1 }}>
                       <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.name}</span>
                       <span style={{ fontSize: 11, color: 'var(--muted)', fontWeight: 400 }}>{sampleKindLabel(s.kind)}</span>

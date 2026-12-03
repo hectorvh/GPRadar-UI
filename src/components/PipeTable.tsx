@@ -4,6 +4,7 @@ import { DASH, fixed } from '../lib/format'
 import { revealElement } from '../lib/scroll'
 import type { CircleStatus, Detection, RunResponse } from '../lib/types'
 import { ConfBar } from './DetectionParts'
+import { DownloadIcon } from './icons'
 
 /** Fitted εr further than this from the εr used (relative) is flagged. */
 const EPS_DIFF = 0.2
@@ -113,6 +114,10 @@ interface Props {
   /** Set when the selection came from a circle: scroll the row into view. */
   scrollToId: number | null
   onSelect: (id: number) => void
+  /** The same exports as the detections table; the PNG is the Pipe location tab. */
+  onCsv: () => void
+  onPng: () => void
+  exporting: boolean
 }
 
 /** Fitted circles on desktop: one row per detection above the threshold that has a circle. */
@@ -125,10 +130,30 @@ export function PipeTable(p: Props) {
 
   return (
     <section aria-label="Pipe location" style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 12, overflow: 'hidden' }}>
-      <div style={{ padding: '12px 16px', borderBottom: '1px solid var(--border)' }}>
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 12,
+          flexWrap: 'wrap',
+          padding: '12px 16px',
+          borderBottom: '1px solid var(--border)',
+        }}
+      >
         <h2 style={{ margin: 0, fontSize: 15, fontWeight: 600 }}>
           Pipe location <span style={{ color: 'var(--muted)', fontWeight: 400 }}>· {rows.length}</span>
         </h2>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <button type="button" className="btn" onClick={p.onCsv}>
+            <DownloadIcon />
+            CSV
+          </button>
+          <button type="button" className="btn" disabled={p.exporting} onClick={p.onPng} aria-busy={p.exporting}>
+            <DownloadIcon />
+            Annotated PNG
+          </button>
+        </div>
       </div>
       <div style={{ overflowX: 'auto', position: 'relative' }}>
         <table className="det">
