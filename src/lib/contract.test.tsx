@@ -96,7 +96,7 @@ describe('API 1.1 and 2.0 responses', () => {
       expect(viewer.querySelectorAll('.box')).toHaveLength(1) // 0.9 shown, 0.1 below the threshold
       expect(table.querySelectorAll('tbody tr')).toHaveLength(1)
       expect(cards.querySelectorAll('.det-card')).toHaveLength(1)
-      expect(strings).toEqual({ frequency_mhz: '', time_window_ns: '', trace_spacing_m: '', velocity_m_ns: '0.1' })
+      expect(strings).toEqual({ frequency_mhz: '', time_window_ns: '', trace_spacing_m: '', velocity_m_ns: '0.1', eps_r: '', tx_rx_offset_m: '' })
       expect(badges(form)).toEqual([null, null, null, 'default'])
       const csv = detectionsToCsv(r.detections, { mode: r.mode, revision: r.model.revision, threshold: 0.25, velocity: 0.1, date: new Date(0) })
       expect(csv.split('\r\n').filter((l) => /^\d+,/.test(l))).toHaveLength(1)
@@ -117,7 +117,14 @@ describe('API 1.1 and 2.0 responses', () => {
       expect(cards.querySelectorAll('.det-card')).toHaveLength(2)
       // the form shows the four form fields only; eps_r and the offset are not inputs yet
       expect(form.querySelectorAll('input')).toHaveLength(4)
-      expect(strings).toEqual({ frequency_mhz: '400', time_window_ns: '40', trace_spacing_m: '0.005', velocity_m_ns: '0.1' })
+      expect(strings).toEqual({
+        frequency_mhz: '400',
+        time_window_ns: '40',
+        trace_spacing_m: '0.005',
+        velocity_m_ns: '0.1',
+        eps_r: '8.99',
+        tx_rx_offset_m: '0',
+      })
       expect(badges(form)).toEqual(['sample', 'file', 'file', 'default'])
     }
   })

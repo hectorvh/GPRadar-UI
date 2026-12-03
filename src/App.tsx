@@ -41,12 +41,22 @@ import { THRESHOLD_DEFAULT, filterByThreshold } from './lib/detections'
 import { annotatedPng } from './lib/exportPng'
 import { analysesOf, editedSampleName, independentAnalyses, newId, nextName, singleRunOutcome, type Analysis, type Project, type RunSetup } from './lib/library'
 import { nextStep, type RunSteps } from './lib/runSteps'
-import { EMPTY_META, metaChanged, parseMetadata, shownMeta, userMeta, type MetaStrings, type ShownMeta } from './lib/metadata'
+import {
+  EMPTY_META,
+  metaChanged,
+  parseMetadata,
+  sampleMeta,
+  shownMeta,
+  userMeta,
+  type MetaStrings,
+  type PairField,
+  type ShownMeta,
+} from './lib/metadata'
 import { SHOW_MPHIL_BANNER } from './lib/mphil'
 import { projectZip } from './lib/projectZip'
 import { allowedMode } from './lib/settings'
 import { kindLabel, sourceKind, sourceTitle, type Source } from './lib/source'
-import type { Detection, InputKind, MetaField, Mode, RunResponse, Sample } from './lib/types'
+import { METADATA_FIELDS, type Detection, type InputKind, type MetadataField, type Mode, type RunResponse, type Sample } from './lib/types'
 import { validateFile } from './lib/validate'
 
 type Selection = { runId: string; id: number; from: 'box' | 'row' }
@@ -91,6 +101,8 @@ export default function App() {
   const [metaOpen, setMetaOpen] = useState(true)
   /** Mode and metadata of the result on screen: the form is prefilled from it, and edits are compared to it. */
   const [shownSetup, setShownSetup] = useState<{ mode: Mode; meta: ShownMeta } | null>(null)
+  /** Which of εr and velocity the form edits and sends (API 2.0; the other is derived). */
+  const [pair, setPair] = useState<PairField>('eps_r')
   const [sel, setSel] = useState<Selection | null>(null)
   const [fileError, setFileError] = useState<string | null>(null)
   const [checking, setChecking] = useState(false)
@@ -129,7 +141,13 @@ export default function App() {
 
   // Runs send what the user typed (see userMeta): file and default values of the shown result are
   // resolved again by the API, so they are neither sent nor checked against the ranges.
-  const { values: metaValues, errors: metaErrors } = useMemo(() => parseMetadata(userMeta(meta, shownSetup?.meta ?? null)), [meta, shownSetup])
+  // API 2.0 backends also take εr (or velocity, never both) and the antenna offset; 1.1 rejects them.
+  const extendedMeta = backend.supportsCircles
+  const metaOptions = useMemo(() => ({ pair: extendedMeta ? pair : ('velocity_m_ns' as const), extended: extendedMeta }), [extendedMeta, pair])
+  const { values: metaValues, errors: metaErrors } = useMemo(
+    () => parseMetadata(userMeta(meta, shownSetup?.meta ?? null), metaOptions),
+    [meta, shownSetup, metaOptions],
+  )
   const metaInvalid = Object.keys(metaErrors).length > 0
 
   const libOk = lib.state.status === 'ok' ? lib.state : null
@@ -159,6 +177,21 @@ export default function App() {
   const forgetShown = () => {
     setMeta(userMeta(meta, shownSetup?.meta ?? null))
     setShownSetup(null)
+  }
+
+  /**
+   * A selected sample: its metadata from /samples (API 2.0) fills the fields the user has not
+   * typed, with the badge "sample"; edits then follow the same rules as after a run.
+   */
+  const showSampleSetup = (s: Sample) => {
+    const sm = sampleMeta(s)
+    if (!sm) return forgetShown()
+    const typed = userMeta(meta, shownSetup?.meta ?? null)
+    const strings = { ...sm.strings }
+    for (const f of METADATA_FIELDS) if (typed[f].trim() !== '') strings[f] = typed[f]
+    setShownSetup({ mode: s.default_mode, meta: sm })
+    setMeta(strings)
+    setMetaOpen(true)
   }
 
   /** Back to an empty single-analysis state (Home when no project is open). */
@@ -225,7 +258,7 @@ export default function App() {
     setFileError(null)
     setChecking(false)
     run.reset()
-    forgetShown()
+    showSampleSetup(s)
     setDetected(true)
     // No automatic run: the radargram appears once the user presses Run.
   }
@@ -792,7 +825,12 @@ export default function App() {
     metaOpen,
     onToggleMeta: () => setMetaOpen((o) => !o),
     meta,
-    onMeta: (f: MetaField, v: string) => setMeta((m) => ({ ...m, [f]: v })),
+    onMeta: (f: MetadataField, v: string) => setMeta((m) => ({ ...m, [f]: v })),
+    metaOptions: {
+      ...metaOptions,
+      onPair: setPair,
+      note: source?.type === 'sample' ? (source.sample.metadata?.note ?? null) : null,
+    },
     metaErrors,
     run,
     steps,

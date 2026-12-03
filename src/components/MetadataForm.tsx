@@ -1,5 +1,5 @@
-import { META, metaSource, type MetaStrings, type ShownMeta } from '../lib/metadata'
-import { META_FIELDS, type MetaField, type MetaSource } from '../lib/types'
+import { META, derivedPair, metaSource, type MetaStrings, type PairField, type ShownMeta } from '../lib/metadata'
+import type { MetadataField, MetaSource } from '../lib/types'
 
 /** Badge text per source. */
 const SOURCE_LABEL: Record<MetaSource, string> = { file: 'file', user: 'you', sample: 'sample', default: 'default' }
@@ -10,17 +10,66 @@ const SOURCE_TITLE: Record<MetaSource, string> = {
   default: 'Default value used in this run',
 }
 
+const PAIR_LABEL: Record<PairField, string> = { eps_r: 'Permittivity εr', velocity_m_ns: 'Velocity (m/ns)' }
+const EPS_R_HELP = 'Typical: dry sand 3-5, moist soil 10-20, wet clay 15-40. Depth and circles scale with it.'
+
 interface Props {
   open: boolean
   onToggle: () => void
   values: MetaStrings
-  onChange: (field: MetaField, value: string) => void
-  errors: Partial<Record<MetaField, string>>
-  /** The shown result's metadata (prefilled values): each field gets a badge with its source. */
+  onChange: (field: MetadataField, value: string) => void
+  errors: Partial<Record<MetadataField, string>>
+  /** The shown result's (or selected sample's) metadata: each field gets a badge with its source. */
   shown: ShownMeta | null
+  /** API 2.0 backend: εr / velocity switch and the antenna offset. False: the four 1.1 fields. */
+  extended?: boolean
+  /** Which of εr and velocity is edited and sent (the other is derived). */
+  pair?: PairField
+  onPair?: (p: PairField) => void
+  /** The selected sample's note from its manifest. */
+  note?: string | null
 }
 
-export function MetadataForm({ open, onToggle, values, onChange, errors, shown }: Props) {
+export function MetadataForm({ open, onToggle, values, onChange, errors, shown, extended = false, pair = 'eps_r', onPair, note }: Props) {
+  const badge = (f: MetadataField) => {
+    const source = metaSource(f, values, shown)
+    return (
+      source && (
+        <span className="chip" style={{ fontSize: 11, padding: '0 6px', lineHeight: '16px' }} title={SOURCE_TITLE[source]} data-source={source}>
+          {SOURCE_LABEL[source]}
+        </span>
+      )
+    )
+  }
+
+  const field = (f: MetadataField, help?: string) => (
+    <div className="field" key={f}>
+      <label htmlFor={`m-${f}`}>
+        {META[f].label} {badge(f)}
+      </label>
+      <input
+        id={`m-${f}`}
+        inputMode="decimal"
+        autoComplete="off"
+        placeholder={META[f].placeholder}
+        value={values[f]}
+        aria-invalid={errors[f] ? true : undefined}
+        aria-describedby={[errors[f] && `m-${f}-err`, help && `m-${f}-help`].filter(Boolean).join(' ') || undefined}
+        onChange={(e) => onChange(f, e.target.value)}
+      />
+      {errors[f] && (
+        <span className="field-error" id={`m-${f}-err`}>
+          {errors[f]}
+        </span>
+      )}
+    </div>
+  )
+
+  const other: PairField = pair === 'eps_r' ? 'velocity_m_ns' : 'eps_r'
+  const derived = derivedPair(values, pair)
+  const grid = { display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 10 } as const
+  const muted = { margin: 0, fontSize: 12, color: 'var(--muted)' } as const
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
       <button
@@ -38,45 +87,58 @@ export function MetadataForm({ open, onToggle, values, onChange, errors, shown }
       </button>
       {open && (
         <div id="meta-fields" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 10 }}>
-            {META_FIELDS.map((f) => {
-              const source = metaSource(f, values, shown)
-              return (
-                <div className="field" key={f}>
-                  <label htmlFor={`m-${f}`}>
-                    {META[f].label}{' '}
-                    {source && (
-                      <span
-                        className="chip"
-                        style={{ fontSize: 11, padding: '0 6px', lineHeight: '16px' }}
-                        title={SOURCE_TITLE[source]}
-                        data-source={source}
-                      >
-                        {SOURCE_LABEL[source]}
-                      </span>
-                    )}
+          {extended ? (
+            <>
+              <div style={grid}>
+                {field('frequency_mhz')}
+                {field('time_window_ns')}
+                {field('trace_spacing_m')}
+                {field('tx_rx_offset_m')}
+              </div>
+
+              {/* εr and velocity are one value: edit one, the other is derived (only one is sent). */}
+              <div className="seg" role="group" aria-label="Ground velocity from">
+                {(['eps_r', 'velocity_m_ns'] as const).map((p) => (
+                  <button key={p} type="button" className={pair === p ? 'on' : ''} aria-pressed={pair === p} onClick={() => onPair?.(p)}>
+                    {PAIR_LABEL[p]}
+                  </button>
+                ))}
+              </div>
+              <div style={grid}>
+                {field(pair, pair === 'eps_r' ? EPS_R_HELP : undefined)}
+                <div className="field">
+                  <label htmlFor={`m-${other}`}>
+                    {META[other].label} <span className="src">derived</span>
                   </label>
-                  <input
-                    id={`m-${f}`}
-                    inputMode="decimal"
-                    autoComplete="off"
-                    placeholder={META[f].placeholder}
-                    value={values[f]}
-                    aria-invalid={errors[f] ? true : undefined}
-                    aria-describedby={errors[f] ? `m-${f}-err` : undefined}
-                    onChange={(e) => onChange(f, e.target.value)}
-                  />
-                  {errors[f] && (
-                    <span className="field-error" id={`m-${f}-err`}>
-                      {errors[f]}
-                    </span>
-                  )}
+                  <output id={`m-${other}`} className="mono derived-value" aria-live="polite" style={{ minHeight: 36, display: 'flex', alignItems: 'center', padding: '0 10px', color: 'var(--muted)' }}>
+                    {derived || '—'}
+                  </output>
                 </div>
-              )
-            })}
-          </div>
-          <p style={{ margin: 0, fontSize: 12, color: 'var(--muted)' }}>
-            Leave blank to use values from the file header or defaults. A value in the file header takes precedence over yours
+              </div>
+              {pair === 'eps_r' && (
+                <p id="m-eps_r-help" style={muted}>
+                  {EPS_R_HELP}
+                </p>
+              )}
+            </>
+          ) : (
+            <div style={grid}>
+              {field('frequency_mhz')}
+              {field('time_window_ns')}
+              {field('trace_spacing_m')}
+              {field('velocity_m_ns')}
+            </div>
+          )}
+
+          {note && (
+            <p className="sample-note" style={{ ...muted, fontSize: 11 }}>
+              {note}
+            </p>
+          )}
+          <p style={muted}>
+            {extended
+              ? 'Leave blank to use the values from the file header, the sample or defaults. A value you enter replaces the file’s'
+              : 'Leave blank to use values from the file header or defaults. A value in the file header takes precedence over yours'}
           </p>
         </div>
       )}

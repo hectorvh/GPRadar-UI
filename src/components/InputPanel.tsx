@@ -1,8 +1,8 @@
 import type { RunState } from '../hooks/useRun'
 import { duration, shortRev } from '../lib/format'
-import type { MetaStrings, ShownMeta } from '../lib/metadata'
+import type { MetaStrings, PairField, ShownMeta } from '../lib/metadata'
 import { sourceKind, type Source } from '../lib/source'
-import type { InputKind, MetaField, Mode } from '../lib/types'
+import type { InputKind, MetadataField, Mode } from '../lib/types'
 import { MetadataForm } from './MetadataForm'
 import { ModeToggle } from './ModeToggle'
 import type { RunSteps } from '../lib/runSteps'
@@ -18,8 +18,10 @@ interface SetupProps {
   metaOpen: boolean
   onToggleMeta: () => void
   meta: MetaStrings
-  onMeta: (f: MetaField, v: string) => void
-  metaErrors: Partial<Record<MetaField, string>>
+  onMeta: (f: MetadataField, v: string) => void
+  metaErrors: Partial<Record<MetadataField, string>>
+  /** API 2.0 fields (εr / velocity switch, antenna offset) and the selected sample's note. */
+  metaOptions: { extended: boolean; pair: PairField; onPair: (p: PairField) => void; note: string | null }
   run: RunState
   /** Run processing / Run detection (single analysis). */
   steps: RunSteps
@@ -83,7 +85,16 @@ function ProjectSetup(p: SetupProps & { onAdd: () => void }) {
         <ModeToggle mode={p.mode} onMode={p.onMode} kind={null} modes={p.modes} />
         <p style={{ margin: 0, fontSize: 12, color: 'var(--muted)' }}>Applies to the next B-scans you add to this project</p>
       </div>
-      <MetadataForm open={p.metaOpen} onToggle={p.onToggleMeta} values={p.meta} onChange={p.onMeta} errors={p.metaErrors} shown={null} />
+      <MetadataForm
+        open={p.metaOpen}
+        onToggle={p.onToggleMeta}
+        values={p.meta}
+        onChange={p.onMeta}
+        errors={p.metaErrors}
+        shown={null}
+        {...p.metaOptions}
+        note={null}
+      />
       <button type="button" className="btn primary" style={{ minHeight: 44, fontSize: 15 }} onClick={p.onAdd}>
         Add B-scans
       </button>
@@ -115,6 +126,7 @@ export function SetupFields(p: SetupProps) {
         onChange={p.onMeta}
         errors={p.metaErrors}
         shown={p.shownMeta}
+        {...p.metaOptions}
       />
 
       {p.batch ? (

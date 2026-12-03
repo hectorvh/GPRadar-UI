@@ -15,7 +15,20 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true
 const SAMPLES: Sample[] = [
   { id: 'u', name: 'Utility (Mendeley)', kind: 'image', default_mode: 'detector', citation: 'Mojahid et al. (2025)', description: 'Real scan' },
   { id: 'g', name: '400 MHz (gprMax)', kind: 'gprmax', default_mode: 'full', citation: 'Warren et al. (2016)', description: 'Simulated' },
+  {
+    id: 'p',
+    name: 'Pipe in sand (gprMax)',
+    kind: 'gprmax',
+    default_mode: 'full',
+    citation: 'Warren et al. (2016)',
+    description: 'Simulated pipe',
+    // API 2.0: what /samples says about the sample (the manifest)
+    metadata: { frequency_mhz: 900, time_window_ns: 12, trace_spacing_m: 0.002, eps_r: 6, note: 'Dry sand, εr 6 assumed from the model' },
+  },
 ]
+
+/** The api_version the mocked /health reports (2.0.0 shows εr, velocity switch and the offset). */
+let apiVersion = '1.1.1'
 
 /** In-memory IndexedDB stand-in: what the library has saved. */
 const db = { analyses: new Map<string, Analysis>(), projects: new Map<string, unknown>() }
@@ -29,7 +42,7 @@ vi.mock('./lib/store', () => ({
 const runs: { req: RunRequest; finish: (r: RunResponse) => void }[] = []
 vi.mock('./lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./lib/api')>()),
-  getHealth: async () => ({ status: 'ok', api_version: '1.1.1', model: { repo: 'r', file: 'f', revision: 'abc', sha256: 's' } }),
+  getHealth: async () => ({ status: 'ok', api_version: apiVersion, model: { repo: 'r', file: 'f', revision: 'abc', sha256: 's' } }),
   getSamples: async () => SAMPLES,
   postRun: (req: RunRequest) => new Promise<RunResponse>((finish) => runs.push({ req, finish })),
 }))
@@ -420,5 +433,97 @@ describe('results replace step 1', () => {
     await act(async () => panelButton('1 · Run processing')!.click())
     expect(runs).toHaveLength(2)
     expect(runs[1].req).toMatchObject({ sampleId: 'g', mode: 'full' })
+  })
+})
+
+describe('metadata with an API 2.0 backend: εr / velocity, antenna offset, sample values', () => {
+  beforeEach(async () => {
+    apiVersion = '2.0.0'
+    act(() => root.unmount())
+    root = createRoot(host)
+    await act(async () => root.render(<App />))
+    for (let i = 0; i < 4; i++) await settle()
+  })
+  afterEach(() => {
+    apiVersion = '1.1.1'
+  })
+
+  const pairButton = (label: string) =>
+    [...document.querySelectorAll<HTMLButtonElement>('[aria-label="Ground velocity from"] button')].find((b) => b.textContent === label)!
+  const derived = (f: string) => document.querySelector(`output#m-${f}`)?.textContent
+  async function setField(f: string, v: string) {
+    const el = input(f)
+    expect(el).not.toBeNull()
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(el, v)
+      el.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+  }
+
+  it('edits εr by default; the velocity is shown read-only, derived', async () => {
+    await chooseSample('Utility')
+    expect(pairButton('Permittivity εr').getAttribute('aria-pressed')).toBe('true')
+    expect(input('eps_r')).not.toBeNull()
+    expect(document.querySelector('input#m-velocity_m_ns')).toBeNull() // not editable
+    expect(input('tx_rx_offset_m').placeholder).toBe('0 (from file if known)')
+    expect(document.body.textContent).toContain('Typical: dry sand 3-5, moist soil 10-20, wet clay 15-40. Depth and circles scale with it.')
+    await setField('eps_r', '9')
+    expect(derived('velocity_m_ns')).toBe('0.100') // 0.299792458 / sqrt(9)
+  })
+
+  it('sends exactly one of εr and velocity: the selected one', async () => {
+    await chooseSample('Utility')
+    await setField('eps_r', '9')
+    await act(async () => pairButton('Velocity (m/ns)').click())
+    expect(document.querySelector('input#m-eps_r')).toBeNull()
+    expect(derived('eps_r')).toBe('9.000') // nothing typed in velocity yet: εr's own value
+    await setField('velocity_m_ns', '0.12')
+    expect(derived('eps_r')).toBe('6.241') // (0.299792458 / 0.12)²
+    await setField('tx_rx_offset_m', '0.5')
+
+    await act(async () => panelButton('Run detection')!.click())
+    expect(runs[0].req.metadata).toEqual({ velocity_m_ns: 0.12, tx_rx_offset_m: 0.5 }) // εr 9 is not sent
+    await finishRun(0)
+
+    await act(async () => pairButton('Permittivity εr').click())
+    await setField('eps_r', '16')
+    await act(async () => panelButton('Run detection')!.click())
+    expect(Object.keys(runs[1].req.metadata).filter((k) => k === 'eps_r' || k === 'velocity_m_ns')).toEqual(['eps_r'])
+    expect(runs[1].req.metadata).toMatchObject({ eps_r: 16 })
+  })
+
+  it('a selected sample shows its metadata with the badge "sample" and its note; unedited values are not sent', async () => {
+    await chooseSample('Pipe')
+    expect(input('frequency_mhz').value).toBe('900')
+    expect(input('time_window_ns').value).toBe('12')
+    expect(input('trace_spacing_m').value).toBe('0.002')
+    expect(input('eps_r').value).toBe('6')
+    expect(input('tx_rx_offset_m').value).toBe('')
+    expect(['frequency_mhz', 'time_window_ns', 'trace_spacing_m', 'eps_r', 'tx_rx_offset_m'].map(badge)).toEqual([
+      'sample',
+      'sample',
+      'sample',
+      'sample',
+      null,
+    ])
+    expect(document.querySelector('.sample-note')?.textContent).toBe('Dry sand, εr 6 assumed from the model')
+    expect(derived('velocity_m_ns')).toBe(String((0.299792458 / Math.sqrt(6)).toFixed(3)))
+
+    await setField('frequency_mhz', '800')
+    expect(badge('frequency_mhz')).toBe('you')
+    await act(async () => panelButton('1 · Run processing')!.click())
+    // the API uses the sample's own values; only the edit is sent
+    expect(runs[0].req).toMatchObject({ sampleId: 'p', mode: 'full', metadata: { frequency_mhz: 800 } })
+    expect(Object.keys(runs[0].req.metadata)).toEqual(['frequency_mhz'])
+  })
+})
+
+describe('metadata with an API 1.1 backend', () => {
+  it('shows neither εr nor the antenna offset, and velocity stays editable', async () => {
+    await chooseSample('Utility')
+    expect(input('velocity_m_ns')).not.toBeNull()
+    expect(document.querySelector('#m-eps_r')).toBeNull()
+    expect(document.querySelector('#m-tx_rx_offset_m')).toBeNull()
+    expect(document.querySelector('[aria-label="Ground velocity from"]')).toBeNull()
   })
 })
