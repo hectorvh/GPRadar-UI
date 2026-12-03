@@ -8,13 +8,13 @@ import { METADATA_FIELDS, type MetaSource, type MetaValue, type MetadataField, t
  * Accepted ranges (limits included) are exactly GPRadar-API's app/axes.py RANGES, the
  * source of truth: the API rejects user metadata outside them (invalid_metadata).
  */
-export const META: Record<MetadataField, { label: string; placeholder: string; min: number; max: number }> = {
-  frequency_mhz: { label: 'Frequency (MHz)', placeholder: '400', min: 10, max: 3000 },
-  time_window_ns: { label: 'Time window (ns)', placeholder: 'from file', min: 1, max: 5000 },
-  trace_spacing_m: { label: 'Trace spacing (m)', placeholder: 'from file', min: 0.001, max: 5 },
-  velocity_m_ns: { label: 'Velocity (m/ns)', placeholder: '0.10', min: 0.01, max: 0.3 },
+export const META: Record<MetadataField, { label: string; unit?: string; placeholder: string; min: number; max: number }> = {
+  frequency_mhz: { label: 'Frequency', unit: 'MHz', placeholder: '400', min: 10, max: 3000 },
+  time_window_ns: { label: 'Time window', unit: 'ns', placeholder: 'from file', min: 1, max: 5000 },
+  trace_spacing_m: { label: 'Trace spacing', unit: 'm', placeholder: 'from file', min: 0.001, max: 5 },
+  velocity_m_ns: { label: 'Velocity', unit: 'm/ns', placeholder: '0.10', min: 0.01, max: 0.3 },
   eps_r: { label: 'Permittivity εr', placeholder: '8.99', min: 1, max: 81 },
-  tx_rx_offset_m: { label: 'Antenna offset Tx-Rx (m)', placeholder: '0 (from file if known)', min: 0, max: 2 },
+  tx_rx_offset_m: { label: 'Tx-Rx offset', unit: 'm', placeholder: '0 (from file if known)', min: 0, max: 2 },
 }
 
 /** Form text per field (all six; the form shows the API 2.0 ones only when the backend has them). */

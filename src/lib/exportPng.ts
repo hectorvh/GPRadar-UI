@@ -52,7 +52,7 @@ function metresAndDepth(axes: Axes): boolean {
  * The Depth and Migration toggles are drawn as each tab opens: 1:1 when the x axis is
  * metres; Depth without boxes; Migration with faint boxes and markers.
  */
-export function pngPlan(result: RunResponse, stage: PngStage, detected = true): PngPlan {
+export function pngPlan(result: RunResponse, stage: PngStage, detected = true, circles = true): PngPlan {
   const full = result.mode === 'full'
   const depth = !!result.axes.depth
   const fallback: PngStage = detected ? 'detections' : full ? 'preprocessing' : 'input'
@@ -61,7 +61,7 @@ export function pngPlan(result: RunResponse, stage: PngStage, detected = true): 
     (stage === 'detections' && !detected) ||
     (stage === 'depth' && !depth) ||
     (stage === 'migration' && !result.images.migrated_png) ||
-    (stage === 'pipes' && (!detected || !metresAndDepth(result.axes)))
+    (stage === 'pipes' && (!circles || !detected || !metresAndDepth(result.axes)))
   const shown = blocked ? fallback : stage
   const equal = metresAndDepth(result.axes)
   switch (shown) {
@@ -106,8 +106,8 @@ function loadImage(src: string): Promise<HTMLImageElement> {
  * The tab `stage` as a PNG. Without a stage: Detections (the project zip).
  * `detected`: false between Run processing and Run detection.
  */
-export async function annotatedPng(result: RunResponse, threshold: number, stage: PngStage = 'detections', detected = true): Promise<Blob> {
-  const plan = pngPlan(result, stage, detected)
+export async function annotatedPng(result: RunResponse, threshold: number, stage: PngStage = 'detections', detected = true, circles = true): Promise<Blob> {
+  const plan = pngPlan(result, stage, detected, circles)
   const img = await loadImage(`data:image/png;base64,${imageOf(result, plan)}`)
   await Promise.all([document.fonts.load(`500 11px ${MONO}`), document.fonts.load(`500 12px ${SANS}`)]).catch(() => {})
 
@@ -189,9 +189,9 @@ export async function annotatedPng(result: RunResponse, threshold: number, stage
     ctx.globalAlpha = 0.35
     drawBoxes(ctx, shown, frame, false)
     ctx.globalAlpha = 1
-    if (axes.x.unit === 'm' && axes.depth) drawMarkers(ctx, shown, axes, frame)
+    if (circles && axes.x.unit === 'm' && axes.depth) drawMarkers(ctx, shown, axes, frame)
   }
-  if (plan.overlay === 'circles' && axes.depth) drawCircles(ctx, shown, axes, frame)
+  if (circles && plan.overlay === 'circles' && axes.depth) drawCircles(ctx, shown, axes, frame)
 
   // Footer
   ctx.fillStyle = INK

@@ -38,4 +38,10 @@ describe('pngPlan: the PNG is the tab on screen', () => {
     expect(pngPlan(r, 'depth')).toMatchObject({ stage: 'depth', equalScale: false })
     expect(pngPlan(r, 'pipes').stage).toBe('detections')
   })
+
+  it('drops the pipe tab when pipe estimation is off', () => {
+    const r = migrated()
+    expect(pngPlan(r, 'pipes', true, false)).toMatchObject({ stage: 'detections', overlay: 'boxes' })
+    expect(pngPlan(r, 'detections', true, false).overlay).toBe('boxes')
+  })
 })

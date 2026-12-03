@@ -49,7 +49,7 @@ import { TABLET_PANEL_W } from './lib/breakpoints'
 import { csvContext, detectionsToCsv, downloadBlob, exportFilename } from './lib/csv'
 import { THRESHOLD_DEFAULT, filterByThreshold } from './lib/detections'
 import { annotatedPng } from './lib/exportPng'
-import { analysesOf, editedSampleName, independentAnalyses, newId, nextName, sameSteps, singleRunOutcome, type Analysis, type Project, type RunSetup } from './lib/library'
+import { analysesOf, editedSampleName, independentAnalyses, newId, nextName, sameSteps, savedOutputs, singleRunOutcome, type Analysis, type Project, type RunSetup } from './lib/library'
 import { nextStep, type RunSteps } from './lib/runSteps'
 import {
   EMPTY_META,
@@ -66,7 +66,7 @@ import { SHOW_MPHIL_BANNER } from './lib/mphil'
 import { projectZip } from './lib/projectZip'
 import { allowedMode, bindRemoveAddedSample, isCatalogSample, listedSamples, withAddedSample, withoutAddedSample } from './lib/settings'
 import { kindLabel, sourceKind, sourceTitle, type Source } from './lib/source'
-import { copyStepChoice, METADATA_FIELDS, type Detection, type GainMethod, type InputKind, type MetadataField, type Mode, type RunResponse, type Sample, type StepChoice } from './lib/types'
+import { copyStepChoice, METADATA_FIELDS, type Detection, type GainMethod, type InputKind, type MetadataField, type Mode, type OutputChoice, type RunResponse, type Sample, type StepChoice } from './lib/types'
 import { validateFile } from './lib/validate'
 
 type Selection = { runId: string; id: number; from: 'box' | 'row' }
@@ -74,6 +74,9 @@ type Selection = { runId: string; id: number; from: 'box' | 'row' }
 type GainFrom = 'default' | 'user' | 'saved'
 /** Key of a library item: "p:<project id>" or "a:<analysis id>". */
 type ItemKey = string
+
+/** Both output views, until a result or a saved analysis says otherwise. */
+const DEFAULT_OUTPUTS: OutputChoice = { depth: true, pipes: true }
 
 /** Run button tooltip over a sample's stored result whose setup is unchanged (API 2.1). */
 const STORED_TITLE = 'This is the stored result for this setup: change the mode, a step or a value to run again'
@@ -120,7 +123,7 @@ export default function App() {
   const [meta, setMeta] = useState<MetaStrings>(EMPTY_META)
   const [metaOpen, setMetaOpen] = useState(true)
   /** Mode and metadata of the result on screen: the form is prefilled from it, and edits are compared to it. */
-  const [shownSetup, setShownSetup] = useState<{ mode: Mode; meta: ShownMeta; steps: StepChoice; gainFrom: GainFrom; migrate: boolean; pair: PairField } | null>(null)
+  const [shownSetup, setShownSetup] = useState<{ mode: Mode; meta: ShownMeta; steps: StepChoice; gainFrom: GainFrom; outputs: OutputChoice; pair: PairField } | null>(null)
   const [stepChoice, setStepChoice] = useState<StepChoice>(() => copyStepChoice())
   /**
    * Where the gain method comes from. default: the API's default for the input and version
@@ -129,8 +132,10 @@ export default function App() {
    * stepChoice.gain.
    */
   const [gainFrom, setGainFrom] = useState<GainFrom>('default')
-  /** Migrate after detection. On by default; a ticked box is not sent (the server's own default). */
-  const [migrate, setMigrate] = useState(true)
+  /** Depth and migration, and pipe estimation. Both on by default. */
+  const [outputs, setOutputs] = useState<OutputChoice>(DEFAULT_OUTPUTS)
+  /** The two choices sent with the run in progress, so a later untick is not what gets saved. */
+  const runOutputs = useRef(DEFAULT_OUTPUTS)
   /** Which of εr and velocity the form edits and sends (API 2.0; the other is derived). */
   const [pair, setPair] = useState<PairField>('eps_r')
   const [sel, setSel] = useState<Selection | null>(null)
@@ -204,7 +209,11 @@ export default function App() {
   // A chosen Pipe location tab that can no longer open (the last circle dropped below
   // the threshold, or the result has no depth axis) goes back to Detections.
   const pipeReason = useMemo(() => pipeTabReason(backend.supportsCircles, result, shown), [backend.supportsCircles, result, shown])
-  if (stage === 'pipes' && pipeReason != null) setStage('detections')
+  // A tab the Outputs checkboxes hide goes to Detections, or to Preprocessing before detection.
+  const land: Stage = !detected && mode === 'full' ? 'preprocessing' : 'detections'
+  if ((stage === 'depth' || stage === 'migration') && !outputs.depth) setStage(land)
+  if (stage === 'pipes' && !outputs.pipes) setStage(land)
+  if (stage === 'pipes' && outputs.pipes && pipeReason != null) setStage('detections')
   const topId = useMemo(
     () => result?.detections.reduce<Detection | null>((best, d) => (!best || d.confidence > best.confidence ? d : best), null)?.id ?? null,
     [result],
@@ -226,16 +235,17 @@ export default function App() {
    * Prefill the setup from a result on screen: its mode, steps and the metadata values it used, panel open.
    * No steps (a stored sample result, an analysis saved without them): every step and the default gain.
    */
-  const showSetupOf = (r: RunResponse, m: Mode, stepsChoice: StepChoice | null | undefined, from: GainFrom) => {
+  const showSetupOf = (r: RunResponse, m: Mode, stepsChoice: StepChoice | null | undefined, from: GainFrom, saved?: OutputChoice) => {
     const sm = shownMeta(r.metadata)
     const steps = copyStepChoice(stepsChoice)
     const gain: GainFrom = stepsChoice ? from : 'default'
-    const asked = migrationChoice(r)
-    setShownSetup({ mode: m, meta: sm, steps, gainFrom: gain, migrate: asked, pair })
+    // No saved choice: depth follows whether that run migrated; pipe estimation stays on.
+    const asked = savedOutputs(saved, migrationChoice(r))
+    setShownSetup({ mode: m, meta: sm, steps, gainFrom: gain, outputs: asked, pair })
     setMeta(sm.strings)
     setStepChoice(steps)
     setGainFrom(gain)
-    setMigrate(asked)
+    setOutputs(asked)
     setMetaOpen(true)
   }
 
@@ -255,7 +265,8 @@ export default function App() {
     const typed = userMeta(meta, shownSetup?.meta ?? null)
     const strings = { ...sm.strings }
     for (const f of METADATA_FIELDS) if (typed[f].trim() !== '') strings[f] = typed[f]
-    setShownSetup({ mode: s.default_mode, meta: sm, steps: copyStepChoice(), gainFrom: 'default', migrate: true, pair })
+    setShownSetup({ mode: s.default_mode, meta: sm, steps: copyStepChoice(), gainFrom: 'default', outputs: DEFAULT_OUTPUTS, pair })
+    setOutputs(DEFAULT_OUTPUTS)
     setMeta(strings)
     setMetaOpen(true)
   }
@@ -271,7 +282,7 @@ export default function App() {
     setMode('full')
     setStepChoice(copyStepChoice())
     setGainFrom('default')
-    setMigrate(true)
+    setOutputs(DEFAULT_OUTPUTS)
     setName(null)
     setAnalysisId(null)
     setRenamingTitle(false)
@@ -312,17 +323,19 @@ export default function App() {
       setStage(runMode === 'full' ? 'preprocessing' : 'detections')
       const fields = processingFields(choice, sourceKind(src), runMode, apiVersion)
       lastSetup.current = { mode: runMode, metadata: metaValues, steps: choice }
-      // Ticked: omit migrate, so the server's default (and a stored sample) still match.
-      // Unticked: send false. API 1.1 never receives the field.
+      runOutputs.current = outputs
+      // Depth on: omit migrate, so the server's default (and a stored sample) still match.
+      // Depth off: send false. An image in detector mode, and API 1.1, never receive the field.
+      const imageDetector = runMode === 'detector' && sourceKind(src) === 'image'
       const base = {
         mode: runMode,
         metadata: metaValues,
         ...fields,
-        ...(backend.supportsCircles && !migrate ? { migrate: false as const } : {}),
+        ...(backend.supportsCircles && !imageDetector && !outputs.depth ? { migrate: false as const } : {}),
       }
       run.run(src.type === 'sample' ? { ...base, sampleId: src.sample.id } : { ...base, file: src.file }, sourceKind(src))
     },
-    [metaInvalid, metaValues, run, settings, choice, apiVersion, migrate, backend.supportsCircles],
+    [metaInvalid, metaValues, run, settings, choice, apiVersion, outputs, backend.supportsCircles],
   )
 
   const pickSample = (s: Sample) => {
@@ -338,7 +351,7 @@ export default function App() {
     setMode(s.default_mode)
     setStepChoice(copyStepChoice())
     setGainFrom('default')
-    setMigrate(true)
+    setOutputs(DEFAULT_OUTPUTS)
     setFileError(null)
     setChecking(false)
     run.reset()
@@ -402,7 +415,7 @@ export default function App() {
     // A gain the user picked stays; otherwise it follows the new input's default.
     setStepChoice((c) => ({ ...copyStepChoice(), gain: c.gain }))
     if (gainFrom !== 'user') setGainFrom('default')
-    setMigrate(true)
+    setOutputs(DEFAULT_OUTPUTS)
   }
 
   const analysisFrom = (
@@ -412,6 +425,7 @@ export default function App() {
     projectId: string | null,
     analysisName: string,
     stepsChoice?: StepChoice,
+    asked?: OutputChoice,
   ): Analysis => {
     const now = Date.now()
     return {
@@ -425,6 +439,7 @@ export default function App() {
       source: { kind: r.input.kind, label, sampleId },
       mode: r.mode,
       ...(stepsChoice ? { steps: copyStepChoice(stepsChoice) } : {}),
+      outputs: asked ?? DEFAULT_OUTPUTS,
       threshold,
       result: r,
     }
@@ -435,7 +450,8 @@ export default function App() {
   useEffect(() => {
     onRunDone.current = (r: RunResponse) => {
       const sent = lastSetup.current?.steps ?? copyStepChoice()
-      showSetupOf(r, r.mode, sent, gainFrom)
+      const asked = runOutputs.current
+      showSetupOf(r, r.mode, sent, gainFrom, asked)
       const sample = source?.type === 'sample' ? source.sample : null
       const setup = lastSetup.current ?? { mode: r.mode, metadata: {}, steps: sent }
       const outcome = singleRunOutcome({
@@ -445,7 +461,7 @@ export default function App() {
         firstSampleSetup: firstSampleSetup.current,
       })
       if (outcome.kind === 'update') {
-        lib.updateAnalysis(outcome.id, { result: r, mode: r.mode, threshold, steps: copyStepChoice(sent) })
+        lib.updateAnalysis(outcome.id, { result: r, mode: r.mode, threshold, steps: copyStepChoice(sent), outputs: asked })
         return
       }
       if (outcome.kind === 'skip') {
@@ -454,7 +470,7 @@ export default function App() {
       }
       const label = source ? sourceTitle(source) : r.input.filename
       const analysisName = outcome.editedSample && sample ? editedSampleName(sample.name) : (name ?? label)
-      const a = analysisFrom(r, label, sample?.id ?? null, null, analysisName, sent)
+      const a = analysisFrom(r, label, sample?.id ?? null, null, analysisName, sent, asked)
       lib.saveAnalysis(a)
       setAnalysisId(a.id)
       if (outcome.editedSample) setName(analysisName)
@@ -476,6 +492,14 @@ export default function App() {
     return () => clearTimeout(t)
   }, [threshold, analysisId, getAnalysis, updateAnalysis])
 
+  // Pipe estimation changes nothing on the server, so it is remembered as soon as the box moves.
+  useEffect(() => {
+    if (!analysisId) return
+    const a = getAnalysis(analysisId)
+    if (!a || (a.outputs?.depth === outputs.depth && a.outputs?.pipes === outputs.pipes)) return
+    updateAnalysis(analysisId, { outputs }, false)
+  }, [outputs, analysisId, getAnalysis, updateAnalysis])
+
   const openAnalysis = (id: string) => {
     const a = lib.getAnalysis(id)
     if (!a) return
@@ -489,7 +513,7 @@ export default function App() {
     setAnalysisId(id)
     setName(a.name)
     setMode(a.mode)
-    showSetupOf(a.result, a.mode, a.steps, 'saved')
+    showSetupOf(a.result, a.mode, a.steps, a.steps ? 'saved' : 'default', a.outputs)
     setThreshold(a.threshold)
     setDetected(true)
     setStage('detections')
@@ -576,18 +600,18 @@ export default function App() {
   const projectQueue = projectViewId ? batch.items.filter((q) => q.projectId === projectViewId) : []
 
   // ---- exports ----
-  const exportCsvFor = (r: RunResponse, thr: number, label: string) => {
+  const exportCsvFor = (r: RunResponse, thr: number, label: string, circles = true) => {
     const now = new Date()
-    const csv = detectionsToCsv(r.detections, csvContext(r, thr, now))
+    const csv = detectionsToCsv(r.detections, csvContext(r, thr, now), circles)
     downloadBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), exportFilename(label, now, 'csv'))
   }
 
   /** The annotated PNG of one tab: the one on screen for the shown result, Detections from a menu. */
-  const exportPngFor = async (r: RunResponse, thr: number, label: string, tab: Stage = 'detections', tabDetected = true) => {
+  const exportPngFor = async (r: RunResponse, thr: number, label: string, tab: Stage = 'detections', tabDetected = true, circles = true) => {
     setExporting(true)
     setNotice(null)
     try {
-      downloadBlob(await annotatedPng(r, thr, tab, tabDetected), exportFilename(label, new Date(), 'png'))
+      downloadBlob(await annotatedPng(r, thr, tab, tabDetected, circles), exportFilename(label, new Date(), 'png'))
     } catch {
       setNotice('The annotated PNG could not be created in this browser')
     } finally {
@@ -713,10 +737,10 @@ export default function App() {
         key: 'csv',
         label: 'Export CSV',
         icon: <DownloadIcon />,
-        run: () => exportCsvFor(a.result, a.threshold, a.name),
+        run: () => exportCsvFor(a.result, a.threshold, a.name, a.outputs?.pipes !== false),
         separatorBefore: true,
       },
-      { key: 'png', label: 'Export annotated PNG', icon: <DownloadIcon />, run: () => void exportPngFor(a.result, a.threshold, a.name) },
+      { key: 'png', label: 'Export annotated PNG', icon: <DownloadIcon />, run: () => void exportPngFor(a.result, a.threshold, a.name, 'detections', true, a.outputs?.pipes !== false) },
       { key: 'share', label: 'Share', icon: <ShareIcon />, hint: 'Needs an account' },
       {
         key: 'archive',
@@ -731,10 +755,10 @@ export default function App() {
   }
 
   const onCsv = () => {
-    if (result) exportCsvFor(result, threshold, name ?? result.input.filename)
+    if (result) exportCsvFor(result, threshold, name ?? result.input.filename, outputs.pipes)
   }
   const onPng = () => {
-    if (result) void exportPngFor(result, threshold, name ?? result.input.filename, stage, detected)
+    if (result) void exportPngFor(result, threshold, name ?? result.input.filename, stage, detected, outputs.pipes)
   }
 
   const select = (from: 'box' | 'row') => (id: number) => {
@@ -751,7 +775,7 @@ export default function App() {
   const setupChanged =
     !!result &&
     !!shownSetup &&
-    (mode !== shownSetup.mode || metaChanged(meta, shownSetup.meta) || !sameSteps(choice, shownSteps) || migrate !== shownSetup.migrate)
+    (mode !== shownSetup.mode || metaChanged(meta, shownSetup.meta) || !sameSteps(choice, shownSteps) || outputs.depth !== shownSetup.outputs.depth)
   const fullMode = allowedMode(mode, settings) === 'full'
   const stepsControl: StepsControl = useMemo(
     () => ({
@@ -1032,10 +1056,10 @@ export default function App() {
     shownMeta: shownSetup?.meta ?? null,
     shownRun:
       result && shownSetup
-        ? { mode: shownSetup.mode, migrate: shownSetup.migrate, meta: shownSetup.meta.strings, pair: shownSetup.pair }
+        ? { mode: shownSetup.mode, meta: shownSetup.meta.strings, pair: shownSetup.pair }
         : null,
-    migrate,
-    onMigrate: setMigrate,
+    outputs,
+    onOutputs: setOutputs,
     migrateApi: backend.supportsCircles,
   }
   const batchSetup = draft
@@ -1054,7 +1078,7 @@ export default function App() {
     : null
   const deletingCount = deleting?.kind === 'project' && deleting.item && libOk ? analysesOf(libOk.analyses, deleting.item.id).length : 0
 
-  const showPipes = stage === 'pipes' && pipeReason == null && !!result
+  const showPipes = outputs.pipes && stage === 'pipes' && pipeReason == null && !!result
   // Full screen holds only the central view, so menus anchored outside it (the export menu,
   // an item menu) would stay behind it: close them first. The panels keep their state.
   const centralShown = !page && !projectViewId && !draft && !home && (busy || !!result || storedLoading)
@@ -1205,6 +1229,7 @@ export default function App() {
                           preprocessing={(result.mode ?? mode) === 'full'}
                           detected={detected}
                           depth={!!result.axes.depth}
+                          showDepth={outputs.depth}
                           shown={shown}
                           selectedId={selectedId}
                           scrollToId={current?.from === 'row' ? current.id : null}
@@ -1227,6 +1252,8 @@ export default function App() {
                           onRun={null}
                           canRun={canRun}
                           detected={detected}
+                          showDepth={outputs.depth}
+                          showPipes={outputs.pipes}
                         />
                       )}
                     </div>

@@ -1,6 +1,6 @@
 import { META, derivedPair, metaSource, type MetaStrings, type PairField, type ShownMeta } from '../lib/metadata'
 import type { MetadataField, MetaSource } from '../lib/types'
-import { ResetSlot } from './icons'
+import { ChevronIcon, ResetSlot } from './icons'
 
 /** Badge text per source. */
 const SOURCE_LABEL: Record<MetaSource, string> = { file: 'file', user: 'you', sample: 'sample', default: 'default' }
@@ -11,7 +11,7 @@ const SOURCE_TITLE: Record<MetaSource, string> = {
   default: 'Default value used in this run',
 }
 
-const PAIR_LABEL: Record<PairField, string> = { eps_r: 'Permittivity εr', velocity_m_ns: 'Velocity (m/ns)' }
+const PAIR_LABEL: Record<PairField, string> = { eps_r: 'Permittivity εr', velocity_m_ns: 'Velocity' }
 const EPS_R_HELP = 'Typical: dry sand 3-5, moist soil 10-20, wet clay 15-40. Depth and circles scale with it.'
 
 interface Props {
@@ -64,22 +64,32 @@ export function MetadataForm({ open, onToggle, values, onChange, errors, shown, 
     onChange('velocity_m_ns', run.strings.velocity_m_ns)
   }
 
-  const field = (f: MetadataField, help?: string, paired = false) => (
+  const field = (f: MetadataField, help?: string, paired = false) => {
+    const unit = META[f].unit
+    return (
     <div className="field" key={f}>
       <label htmlFor={`m-${f}`}>
         {META[f].label} {badge(f)}
       </label>
       <div className="field-input">
-        <input
-          id={`m-${f}`}
-          inputMode="decimal"
-          autoComplete="off"
-          placeholder={META[f].placeholder}
-          value={values[f]}
-          aria-invalid={errors[f] ? true : undefined}
-          aria-describedby={[errors[f] && `m-${f}-err`, help && `m-${f}-help`].filter(Boolean).join(' ') || undefined}
-          onChange={(e) => onChange(f, e.target.value)}
-        />
+        <span className={'unit-box' + (unit ? ' has-unit' : '')}>
+          <input
+            id={`m-${f}`}
+            inputMode="decimal"
+            autoComplete="off"
+            placeholder={META[f].placeholder}
+            value={values[f]}
+            aria-label={unit ? `${META[f].label} in ${unit}` : undefined}
+            aria-invalid={errors[f] ? true : undefined}
+            aria-describedby={[errors[f] && `m-${f}-err`, help && `m-${f}-help`].filter(Boolean).join(' ') || undefined}
+            onChange={(e) => onChange(f, e.target.value)}
+          />
+          {unit && (
+            <span className="unit" aria-hidden="true">
+              {unit}
+            </span>
+          )}
+        </span>
         {run && !paired && <ResetSlot name={META[f].label} value={shownText(f)} changed={differs(f)} onReset={() => onChange(f, run.strings[f])} />}
         {run && paired && <ResetSlot name="Ground velocity from" value={pairText()} changed={pairChanged} onReset={resetPair} />}
       </div>
@@ -89,7 +99,8 @@ export function MetadataForm({ open, onToggle, values, onChange, errors, shown, 
         </span>
       )}
     </div>
-  )
+    )
+  }
 
   const other: PairField = pair === 'eps_r' ? 'velocity_m_ns' : 'eps_r'
   const derived = derivedPair(values, pair)
@@ -98,18 +109,13 @@ export function MetadataForm({ open, onToggle, values, onChange, errors, shown, 
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-      <button
-        type="button"
-        className="btn ghost"
-        style={{ justifyContent: 'space-between', padding: '0 4px' }}
-        aria-expanded={open}
-        aria-controls="meta-fields"
-        onClick={onToggle}
-      >
+      <button type="button" className="sec-toggle" aria-expanded={open} aria-controls="meta-fields" onClick={onToggle}>
         <span className="sec-title">
           3 · Metadata <span style={{ textTransform: 'none', letterSpacing: 0, fontWeight: 400 }}>(optional)</span>
         </span>
-        <span aria-hidden="true">{open ? '−' : '+'}</span>
+        <span className="sec-chevron">
+          <ChevronIcon open={open} />
+        </span>
       </button>
       {open && (
         <div id="meta-fields" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -136,9 +142,16 @@ export function MetadataForm({ open, onToggle, values, onChange, errors, shown, 
                   <label htmlFor={`m-${other}`}>
                     {META[other].label} <span className="src">derived</span>
                   </label>
-                  <output id={`m-${other}`} className="mono derived-value" aria-live="polite" style={{ minHeight: 36, display: 'flex', alignItems: 'center', padding: '0 10px', color: 'var(--muted)' }}>
-                    {derived || '—'}
-                  </output>
+                  <span className={'unit-box' + (META[other].unit ? ' has-unit' : '')}>
+                    <output id={`m-${other}`} className="mono derived-value" aria-live="polite" style={{ minHeight: 36, display: 'flex', alignItems: 'center', padding: '0 10px', color: 'var(--muted)' }}>
+                      {derived || '—'}
+                    </output>
+                    {META[other].unit && (
+                      <span className="unit" aria-hidden="true">
+                        {META[other].unit}
+                      </span>
+                    )}
+                  </span>
                 </div>
               </div>
               {pair === 'eps_r' && (

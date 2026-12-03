@@ -1,4 +1,4 @@
-import { copyStepChoice, type InputKind, type MetaField, type MetadataInput, type Mode, type RunResponse, type StepChoice } from './types'
+import { copyStepChoice, type InputKind, type MetaField, type MetadataInput, type Mode, type OutputChoice, type RunResponse, type StepChoice } from './types'
 
 /**
  * The user's library, kept in this browser (IndexedDB) until accounts exist.
@@ -22,6 +22,11 @@ export interface Analysis {
    * choice existed: opening it ticks every step and selects AGC.
    */
   steps?: StepChoice
+  /**
+   * Depth and migration, and pipe estimation. Absent on an analysis saved before
+   * Outputs: both on, unless that run left migration off (see migrationChoice).
+   */
+  outputs?: OutputChoice
   threshold: number
   result: RunResponse
 }
@@ -54,6 +59,11 @@ export function sameSteps(a?: StepChoice | null, b?: StepChoice | null): boolean
     na.sec_max_gain_db.trim() === nb.sec_max_gain_db.trim() &&
     na.sec_power.trim() === nb.sec_power.trim()
   )
+}
+
+/** Outputs of an analysis that has none saved: pipe estimation on, depth from the result. */
+export function savedOutputs(saved: OutputChoice | undefined, depthFromResult: boolean): OutputChoice {
+  return saved ?? { depth: depthFromResult, pipes: true }
 }
 
 /** Same mode, the same metadata values (blank fields count as absent) and the same steps. */

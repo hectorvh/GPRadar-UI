@@ -178,6 +178,8 @@ interface LocationProps {
   detected: boolean
   /** False when the run has no depth axis. */
   depth: boolean
+  /** False hides Depth and Migration. Pipe location is this view, so it stays. */
+  showDepth?: boolean
   shown: Detection[]
   selectedId: number | null
   /** Set when the selection came from the table or a card: scroll the circle into view. */
@@ -228,7 +230,17 @@ export function PipeLocation(p: LocationProps) {
           borderBottom: '1px solid var(--border)',
         }}
       >
-        <StageTabs stage={p.stage} onStage={p.onStage} preprocessing={p.preprocessing} detections={p.detected} depth={p.depth} pipes controls="radargram" />
+        <StageTabs
+          stage={p.stage}
+          onStage={p.onStage}
+          preprocessing={p.preprocessing}
+          detections={p.detected}
+          depth={p.depth}
+          showDepth={p.showDepth !== false}
+          showMigration={p.showDepth !== false}
+          pipes
+          controls="radargram"
+        />
       </div>
       <figure
         id="radargram"

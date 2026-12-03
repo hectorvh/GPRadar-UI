@@ -53,13 +53,16 @@ a.btn:hover { color: var(--text); }
 .btn.primary:disabled:hover, .btn.signin[aria-disabled="true"]:hover { opacity: .55; }
 .run-buttons { display: flex; flex-direction: column; gap: 8px; }
 .run-buttons.inline { flex-direction: row; flex-wrap: wrap; }
+/* The setup panel fills the column, so a short Detector-only setup still pins the footer. */
+.inputpanel { min-height: 100%; }
 /* Run buttons at the bottom of the setup panel (and phone sheet): they stay in view
    while the rest scrolls. The negative margins take the footer over the panel's own padding,
    so nothing shows through around or below it. */
 .run-footer {
   --foot-l: var(--panel-x); --foot-r: var(--panel-x); --foot-y: var(--panel-y);
   position: sticky; bottom: calc(-1 * var(--foot-y)); z-index: 1; display: flex; flex-direction: column; gap: 6px;
-  margin: 0 calc(-1 * var(--foot-r)) calc(-1 * var(--foot-y)) calc(-1 * var(--foot-l)); padding: 12px var(--foot-r) var(--foot-y) var(--foot-l);
+  /* auto pushes the footer to the bottom of a short panel; sticky keeps it there when the rest scrolls. */
+  margin: auto calc(-1 * var(--foot-r)) calc(-1 * var(--foot-y)) calc(-1 * var(--foot-l)); padding: 12px var(--foot-r) var(--foot-y) var(--foot-l);
   background: var(--side);
 }
 /* Soft edge above the footer instead of a line: content scrolling under it blurs and fades out. */
@@ -149,6 +152,14 @@ a.btn:hover { color: var(--text); }
 .field-input { display: flex; align-items: center; gap: 4px; }
 .field-input > input, .field-input > output { flex: 1 1 auto; min-width: 0; }
 .reset-slot { flex: 0 0 24px; width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; }
+/* Step title, then its description. The reset slot stays on the title line.
+   The gain toggle sits on that line and drops under the title only when the panel is narrow. */
+.step-row { display: flex; flex-direction: column; gap: 2px; }
+.step-head { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; row-gap: 4px; }
+.step-titleline { display: flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; }
+.step-titleline > label { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.step-titleline .reset-slot { margin-left: auto; }
+.step-help { margin: 0; padding-left: 28px; font-size: 12px; color: var(--muted); }
 .reset-setting {
   width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: transparent;
   color: var(--muted); cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
@@ -184,6 +195,20 @@ table.det tr.sel td { background: var(--sel); }
 .src { font-size: 11px; color: var(--muted); }
 input[type=range] { accent-color: var(--accent); width: 160px; }
 .sec-title { font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); margin: 0; }
+/* Whole header row of a collapsible setup section. The chevron sits at the right, muted. */
+.sec-toggle {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%;
+  min-height: 32px; padding: 0; border: 0; background: transparent; color: inherit; cursor: pointer; font: inherit; text-align: left;
+}
+.sec-chevron { color: var(--muted); display: inline-flex; }
+/* Unit beside a number, inside the box, so it stays put when the box is narrow. */
+.unit-box { position: relative; flex: 1 1 auto; min-width: 0; display: flex; }
+.unit-box > input, .unit-box > output { width: 100%; }
+.unit-box.has-unit > input, .unit-box.has-unit > output { padding-right: 52px; }
+.unit-box .unit {
+  position: absolute; right: 10px; top: 0; bottom: 0; display: flex; align-items: center;
+  font-size: 12px; color: var(--muted); pointer-events: none;
+}
 
 /* notes, warnings */
 .note {
@@ -505,7 +530,7 @@ input[type=range] { accent-color: var(--accent); width: 160px; }
 
 /* setup bottom sheet (phones) */
 .sheet {
-  position: fixed; inset: auto 0 0 0; margin: 0; width: 100%; max-width: 100%; max-height: 85dvh; padding: 0;
+  position: fixed; inset: auto 0 0 0; margin: 0; width: 100%; max-width: 100%; height: 85dvh; max-height: 85dvh; padding: 0;
   display: flex; flex-direction: column; border: 1px solid var(--border); border-bottom: 0; border-radius: 16px 16px 0 0;
   background: var(--side); color: var(--text); box-shadow: 0 -12px 40px rgba(0, 20, 30, .3);
 }
@@ -513,7 +538,7 @@ input[type=range] { accent-color: var(--accent); width: 160px; }
 .sheet-handle { flex: none; width: 40px; height: 4px; margin: 8px auto 0; border-radius: 2px; background: var(--border); }
 .sheet-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 8px 4px 16px; }
 .sheet-body {
-  min-height: 0; display: flex; flex-direction: column; gap: 20px;
+  flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 20px;
   padding: 4px max(16px, env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
 }
 .sheet-body .run-footer {

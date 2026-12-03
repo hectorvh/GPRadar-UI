@@ -31,6 +31,10 @@ interface Props {
   canRun: boolean
   /** False after Run processing and before Run detection: no boxes, Detections tab disabled. */
   detected?: boolean
+  /** False hides Depth and Migration. Omit to show them. */
+  showDepth?: boolean
+  /** False hides Pipe location. Omit to show it. */
+  showPipes?: boolean
 }
 
 /** Profiles wider than this (width / height) scroll sideways on phones instead of shrinking to a strip. */
@@ -63,11 +67,14 @@ export function Viewer(p: Props) {
   const hasDepth = !!result?.axes.depth
   const migrated = dataUrl(result?.images.migrated_png)
   const hasMigrated = !!migrated
+  const showDepth = p.showDepth !== false
+  const showPipes = p.showPipes !== false
   const fallback: Stage = detected ? 'detections' : preprocessing ? 'preprocessing' : 'input'
   const stage: Stage =
     !SHOWN.includes(p.stage) ||
     (p.stage === 'preprocessing' && !preprocessing) ||
     (p.stage === 'detections' && !detected) ||
+    ((p.stage === 'depth' || p.stage === 'migration') && !showDepth) ||
     (p.stage === 'depth' && !hasDepth) ||
     (p.stage === 'migration' && !hasMigrated)
       ? fallback
@@ -166,6 +173,9 @@ export function Viewer(p: Props) {
           depth={hasDepth}
           migration={hasMigrated}
           migrationReason={migrationTabTitle(result) ?? undefined}
+          showDepth={showDepth}
+          showMigration={showDepth}
+          showPipes={showPipes}
           controls="radargram"
         />
         {!phone && stage === 'depth' && (
@@ -178,7 +188,7 @@ export function Viewer(p: Props) {
             metres={!!metres}
             showBoxes={migBoxes}
             onShowBoxes={(boxes) => setMig({ boxes })}
-            showTops={migTops}
+            showTops={migTops && showPipes}
             onShowTops={(tops) => setMig({ tops })}
           />
         )}
@@ -206,7 +216,7 @@ export function Viewer(p: Props) {
             phone={phone}
             equalScale={migEqual}
             showBoxes={migBoxes}
-            showTops={migTops}
+            showTops={migTops && showPipes}
             detections={p.shown}
             selectedId={p.selectedId}
             onSelect={p.onSelect}
@@ -305,7 +315,7 @@ export function Viewer(p: Props) {
             metres={!!metres}
             showBoxes={migBoxes}
             onShowBoxes={(boxes) => setMig({ boxes })}
-            showTops={migTops}
+            showTops={migTops && showPipes}
             onShowTops={(tops) => setMig({ tops })}
           />
         </div>

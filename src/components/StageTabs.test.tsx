@@ -154,6 +154,26 @@ describe('StageTabs', () => {
     press('ArrowLeft')
     expect(selected()).toEqual(['Input'])
   })
+
+  it('hides Depth, Migration and Pipe location when the setup turns them off', () => {
+    act(() =>
+      root.render(
+        <StageTabs
+          stage="detections"
+          onStage={() => {}}
+          preprocessing
+          depth
+          migration
+          pipes
+          showDepth={false}
+          showMigration={false}
+          showPipes={false}
+          controls="radargram"
+        />,
+      ),
+    )
+    expect(tabs().map((t) => t.textContent)).toEqual(['Input', 'Preprocessing', 'Detections'])
+  })
 })
 
 describe('processing steps', () => {

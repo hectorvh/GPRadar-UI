@@ -51,6 +51,13 @@ describe('SettingsDialog', () => {
     expect(onSignOut).toHaveBeenCalledOnce()
   })
 
+  it('tells detector mode to use the Full pipeline for raw files', () => {
+    act(() => root.render(<SettingsDialog open onClose={() => {}} settings={DEFAULT_SETTINGS} onChange={() => {}} account={null} onSignIn={() => {}} />))
+    expect(document.querySelector('dialog[open]')!.textContent).toContain(
+      'Only resizes and normalizes for the model. For already processed images. Use Full pipeline for raw files',
+    )
+  })
+
   it('View samples says where the samples are shown', () => {
     act(() => root.render(<SettingsDialog open onClose={() => {}} settings={DEFAULT_SETTINGS} onChange={() => {}} account={null} onSignIn={() => {}} />))
     expect(document.querySelector('dialog[open]')!.textContent).toContain(

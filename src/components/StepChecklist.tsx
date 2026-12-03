@@ -38,7 +38,7 @@ export function StepsSlot({ collapsible = false }: { collapsible?: boolean }) {
 const HELP: Record<Exclude<StepName, 'bandpass' | 'gain'>, string> = {
   time_zero: 'aligns every trace to the direct wave',
   dewow: 'removes the slow low-frequency drift',
-  background: 'subtracts the mean trace (removes flat bands; also weakens flat-lying reflectors)',
+  background: 'subtracts the mean trace (removes flat bands)',
 }
 
 const LABELS: Record<StepName, string> = {
@@ -50,7 +50,6 @@ const LABELS: Record<StepName, string> = {
 }
 
 const NEEDS_API = 'step choice needs API 2.0'
-const DETECTOR_HINT = 'switch to Full to choose steps'
 
 function mhz(hz: number): string {
   return String(Math.round((hz / 1e6) * 1000) / 1000)
@@ -62,12 +61,11 @@ function bandHelp(p: ProcessingParameters | null): string {
   return `${base} (${mhz(p.band_low_hz)}-${mhz(p.band_high_hz)} MHz)`
 }
 
-function agcHelp(p: ProcessingParameters | null): string {
-  const window = p?.agc_ns != null ? ` (${p.agc_ns} ns)` : ''
-  return `evens out amplitudes over a window${window}; true relative amplitudes are lost`
+function agcHelp(): string {
+  return 'true relative amplitudes are lost'
 }
 
-const SEC_HELP = 'undoes geometric spreading and soil attenuation with one gain curve for all traces; relative amplitudes are kept'
+const SEC_HELP = 'relative amplitudes are kept'
 
 /** What the server said it did with this step, in the words the checklist uses. */
 function skipText(reason: string): string {
@@ -82,12 +80,11 @@ interface RowProps {
 }
 
 function rowStatus(control: StepsControl, step: StepName): string | null {
-  const { supportsSteps, mode, kind, processing } = control
-  if (!supportsSteps) return mode === 'full' ? 'ran' : 'detector mode'
+  const { supportsSteps, kind, processing } = control
+  // A ticked box already says the step is on. A label is only the reason it did not run.
   if (step === 'time_zero' && kind === 'image') return 'not for images'
-  if (mode === 'detector') return 'detector mode'
-  if (!processing) return null
-  if (processing.steps_run.includes(step)) return 'ran'
+  if (!supportsSteps || !processing) return null
+  if (processing.steps_run.includes(step)) return null
   const reason = processing.steps_skipped.find((s) => s.name === step)?.reason
   return reason ? skipText(reason) : null
 }
@@ -102,8 +99,6 @@ function rowDisabled(control: StepsControl, step: StepName): boolean {
   if (!control.supportsSteps || control.mode === 'detector') return true
   return step === 'time_zero' && control.kind === 'image'
 }
-
-const helpStyle = { margin: '2px 0 0', paddingLeft: 28, fontSize: 12, color: 'var(--muted)' } as const
 
 function StepRow({ control, step }: RowProps) {
   const n = STEP_NAMES.indexOf(step) + 1
@@ -121,42 +116,20 @@ function StepRow({ control, step }: RowProps) {
   }
 
   return (
-    <li data-step={step} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-        <label style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-          <input type="checkbox" aria-label={LABELS[step]} checked={checked} disabled={disabled} onChange={toggle} />
-          <span style={{ fontWeight: 600 }}>
-            {n} {LABELS[step]}
-          </span>
-          {status && <span className="src">{status}</span>}
-        </label>
+    <li data-step={step} className="step-row">
+      <div className="step-head">
+        <div className="step-titleline">
+          <label>
+            <input type="checkbox" aria-label={LABELS[step]} checked={checked} disabled={disabled} onChange={toggle} />
+            <span style={{ fontWeight: 600 }}>
+              {n} {LABELS[step]}
+            </span>
+            {status && <span className="src">{status}</span>}
+          </label>
+        </div>
         {step === 'gain' && <GainToggle control={control} />}
-        {step === 'gain' && control.baseline && (
-          <ResetSlot
-            name="Gain method"
-            value={control.baseline.gain === 'sec' ? 'SEC' : 'AGC'}
-            changed={control.choice.gain !== control.baseline.gain}
-            onReset={() => control.resetGain?.()}
-          />
-        )}
-        {control.baseline && (
-          <span style={{ marginLeft: step === 'gain' ? undefined : 'auto' }}>
-            <ResetSlot
-              name={LABELS[step]}
-              value={control.baseline.enabled.includes(step) ? 'on' : 'off'}
-              changed={control.choice.enabled.includes(step) !== control.baseline.enabled.includes(step)}
-              onReset={() => {
-                const was = control.baseline!.enabled.includes(step)
-                const enabled = was
-                  ? STEP_NAMES.filter((s) => s === step || control.choice.enabled.includes(s))
-                  : control.choice.enabled.filter((s) => s !== step)
-                control.onChange({ ...control.choice, enabled })
-              }}
-            />
-          </span>
-        )}
       </div>
-      {help && <p style={helpStyle}>{help}</p>}
+      {help && <p className="step-help">{help}</p>}
       {step === 'gain' && <GainDetail control={control} />}
     </li>
   )
@@ -169,7 +142,7 @@ function GainToggle({ control }: { control: StepsControl }) {
     control.onChange({ ...control.choice, gain })
   }
   return (
-    <div className="seg" role="group" aria-label="Gain method" style={{ marginLeft: 'auto', opacity: gainOn ? 1 : 0.45 }}>
+    <div className="seg" role="group" aria-label="Gain method" style={{ opacity: gainOn ? 1 : 0.45 }}>
       {(['sec', 'agc'] as const).map((g) => (
         <button key={g} type="button" disabled={!gainOn} className={control.choice.gain === g ? 'on' : ''} aria-pressed={control.choice.gain === g} onClick={() => setGain(g)}>
           {g === 'agc' ? 'AGC' : 'SEC'}
@@ -180,7 +153,6 @@ function GainToggle({ control }: { control: StepsControl }) {
 }
 
 function GainDetail({ control }: { control: StepsControl }) {
-  const params = control.processing?.parameters ?? null
   const gainOn = rowChecked(control, 'gain') && !rowDisabled(control, 'gain')
   const sec = control.choice.gain === 'sec'
   const setSec = (key: 'sec_attenuation_db_m' | 'sec_max_gain_db' | 'sec_power', value: string) => {
@@ -188,12 +160,12 @@ function GainDetail({ control }: { control: StepsControl }) {
   }
   return (
     <>
-      <p style={helpStyle}>{sec ? SEC_HELP : agcHelp(params)}</p>
+      <p className="step-help">{sec ? SEC_HELP : agcHelp()}</p>
       {sec && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingLeft: 28, opacity: gainOn ? 1 : 0.45 }}>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8 }}>
-            <SecField label="Attenuation (dB/m)" aria="SEC attenuation (dB/m)" value={control.choice.sec_attenuation_db_m} restore={control.baseline?.sec_attenuation_db_m} disabled={!gainOn} onChange={(v) => setSec('sec_attenuation_db_m', v)} />
-            <SecField label="Max gain (dB)" aria="SEC max gain (dB)" value={control.choice.sec_max_gain_db} restore={control.baseline?.sec_max_gain_db} disabled={!gainOn} onChange={(v) => setSec('sec_max_gain_db', v)} />
+            <SecField label="Attenuation" unit="dB/m" aria="SEC attenuation in dB/m" value={control.choice.sec_attenuation_db_m} restore={control.baseline?.sec_attenuation_db_m} disabled={!gainOn} onChange={(v) => setSec('sec_attenuation_db_m', v)} />
+            <SecField label="Max gain" unit="dB" aria="SEC max gain in dB" value={control.choice.sec_max_gain_db} restore={control.baseline?.sec_max_gain_db} disabled={!gainOn} onChange={(v) => setSec('sec_max_gain_db', v)} />
             <SecField label="Power" aria="SEC power" value={control.choice.sec_power} restore={control.baseline?.sec_power} disabled={!gainOn} onChange={(v) => setSec('sec_power', v)} />
           </div>
           <p className="src" style={{ margin: 0 }}>
@@ -207,6 +179,7 @@ function GainDetail({ control }: { control: StepsControl }) {
 
 function SecField({
   label,
+  unit,
   aria,
   value,
   restore,
@@ -214,6 +187,7 @@ function SecField({
   onChange,
 }: {
   label: string
+  unit?: string
   aria: string
   value: string
   /** The run's number, or null when no result is shown (no icon). */
@@ -225,7 +199,14 @@ function SecField({
     <label className="field" style={{ gap: 2 }}>
       <span>{label}</span>
       <div className="field-input">
-        <input aria-label={aria} inputMode="decimal" disabled={disabled} value={value} onChange={(e) => onChange(e.target.value)} />
+        <span className={'unit-box' + (unit ? ' has-unit' : '')}>
+          <input aria-label={aria} inputMode="decimal" disabled={disabled} value={value} onChange={(e) => onChange(e.target.value)} />
+          {unit && (
+            <span className="unit" aria-hidden="true">
+              {unit}
+            </span>
+          )}
+        </span>
         {restore != null && (
           <ResetSlot name={label} value={restore.trim() || 'blank'} changed={value.trim() !== restore.trim()} onReset={() => onChange(restore)} />
         )}
@@ -238,6 +219,8 @@ export function StepChecklist({ collapsible = false, ...control }: StepsControl 
   const [open, setOpen] = useState(true)
   const regionId = useId()
   const show = !collapsible || open
+  // Detector only does not preprocess, so the step list is not offered. The choice stays, for a switch back to Full.
+  if (control.mode === 'detector') return null
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8, minWidth: 0 }}>
       {collapsible && (
@@ -253,7 +236,6 @@ export function StepChecklist({ collapsible = false, ...control }: StepsControl 
             ))}
           </ol>
           {!control.supportsSteps && <p style={{ margin: 0, fontSize: 12, color: 'var(--muted)' }}>{NEEDS_API}</p>}
-          {control.supportsSteps && control.mode === 'detector' && <p style={{ margin: 0, fontSize: 12, color: 'var(--muted)' }}>{DETECTOR_HINT}</p>}
         </div>
       )}
     </div>

@@ -154,8 +154,10 @@ export interface RunRequest {
   sec_max_gain_db?: number
   sec_power?: number
   /**
-   * Run migration after detection. Absent: the server migrates when the trace
-   * spacing and time window are known (and a stored sample result still matches).
+   * Run migration after detection. Absent when "Depth and migration" is on: the
+   * server migrates when the trace spacing and time window are known (and a
+   * stored sample result still matches). False when that checkbox is off.
+   * API 1.1 never receives the field.
    */
   migrate?: boolean
 }

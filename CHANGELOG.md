@@ -23,8 +23,10 @@
 - Metadata in the right panel while a result is shown: prefilled with the
   values the run used, each with its source (*file*, *you* or *default*).
   Changing a value or the mode enables *Re-run with these values*. Each
-  changed setting has its own reset icon (back to the value of the shown
-  run); the Reset button is gone. A re-run sends the values the user set;
+  changed parameter box has its own reset icon (back to the value of the
+  shown run). Reset icons sit on the metadata fields and the SEC numbers
+  only, not on checkboxes or the mode and gain toggles; the Reset button is
+  gone. A re-run sends the values the user set;
   file and default values are resolved again by the API.
 - **+** in the Analyses heading of the side menu (*New analysis*), also in the
   drawer.
@@ -74,12 +76,16 @@
   sheet), not under the stage tabs. On by default. The gain starts at the
   API's default for the input. A choice other than the server default is
   sent to API 2.0. On 1.1 the list is disabled ("step
-  choice needs API 2.0"). In detector mode it is disabled ("switch to Full
-  to choose steps"). Time zero is off for an image.
-- *Migrate after detection*, on by default, under the steps. Leaving it on
-  omits the field, so the server default and a stored sample still match;
-  turning it off sends `migrate=false`. Hidden for a project batch. Disabled
-  for an image in detector mode, and on API 1.1 ("migration needs API 2.0").
+  choice needs API 2.0"). Detector only hides the processing steps; its hint
+  says to use the Full pipeline for raw files (the warning box is gone).
+  Time zero is off for an image.
+- Outputs: two checkboxes after the metadata, Depth and migration and Pipe
+  estimation (on by default), replace Migrate after detection; unticking
+  hides their tabs and results. Depth on omits `migrate`, so the server
+  default and a stored sample still match; depth off sends `migrate=false`.
+  An image in detector mode, and API 1.1, keep the depth axis but do not
+  send migration. Hidden for a project batch. Pipe estimation changes
+  nothing in the request. A saved analysis keeps the two choices.
 - Metadata on API 2.0: a switch between permittivity εr and velocity (edit
   one, the other is derived) and the antenna offset (Tx–Rx, metres). A
   bundled sample's values show a *sample* badge, and its note from the
@@ -133,9 +139,11 @@
 - SEC is left of AGC in the gain toggle. The SEC note under the gain ("The
   detector was trained on AGC-style images…") is gone.
 - The Run buttons stay at the bottom of the right panel and of the phone
-  setup sheet while the rest scrolls; *Run info* is above them. Each changed
-  setting has its own reset icon (back to the value of the shown run); the
-  Reset button is gone.
+  setup sheet while the rest scrolls, including when Detector only leaves
+  the panel short; *Run info* is above them. Each changed parameter box has
+  its own reset icon (back to the value of the shown run). Reset icons sit
+  on the metadata fields and the SEC numbers only, not on checkboxes or the
+  mode and gain toggles; the Reset button is gone.
 - A blank SEC field is sent as the API's value (2 dB/m, 60 dB, power 1),
   not as 0.
 - Metadata ranges match GPRadar-API (`app/axes.py`): frequency 10–3000 MHz,

@@ -2,7 +2,7 @@
 import { act, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { DEFAULT_STEP_CHOICE, STEP_NAMES, type Processing, type StepChoice } from '../lib/types'
+import { DEFAULT_STEP_CHOICE, STEP_NAMES, type Mode, type Processing, type StepChoice } from '../lib/types'
 import { StepChecklist, type StepsControl } from './StepChecklist'
 
 declare global {
@@ -65,23 +65,25 @@ describe('StepChecklist', () => {
     expect(host.textContent).toContain('2 Dewow')
     expect(host.textContent).toContain('removes the slow low-frequency drift')
     expect(host.textContent).toContain('3 Background removal')
-    expect(host.textContent).toContain('subtracts the mean trace (removes flat bands; also weakens flat-lying reflectors)')
+    expect(host.textContent).toContain('subtracts the mean trace (removes flat bands)')
     expect(host.textContent).toContain('4 Band-pass')
     expect(host.textContent).toContain("keeps the antenna's frequency band")
     expect(host.textContent).toContain('5 Gain')
-    expect(host.textContent).toContain('evens out amplitudes over a window; true relative amplitudes are lost')
+    expect(host.textContent).toContain('true relative amplitudes are lost')
     expect(boxes().every((b) => b.checked && !b.disabled)).toBe(true)
   })
 
-  it('shows the last run: ran, or the skip reason, and the band and AGC window', () => {
+  it('shows a skip reason after a run, and no ran label, and the band', () => {
     render({ processing })
-    expect(status('time_zero')).toBe('ran')
-    expect(status('dewow')).toBe('ran')
-    expect(status('bandpass')).toBe('ran')
+    expect(status('time_zero')).toBeUndefined()
+    expect(status('dewow')).toBeUndefined()
+    expect(status('bandpass')).toBeUndefined()
     expect(status('background')).toBe('switched off')
-    expect(status('gain')).toBe('ran')
+    expect(status('gain')).toBeUndefined()
+    expect(host.textContent).not.toContain('ran')
     expect(host.textContent).toContain("keeps the antenna's frequency band (200-800 MHz)")
-    expect(host.textContent).toContain('evens out amplitudes over a window (40 ns); true relative amplitudes are lost')
+    expect(host.textContent).toContain('true relative amplitudes are lost')
+    expect(host.textContent).not.toContain('evens out amplitudes over a window')
 
     render({
       processing: {
@@ -97,7 +99,7 @@ describe('StepChecklist', () => {
     expect(status('dewow')).toBe('detector mode')
   })
 
-  it('keeps Time zero off for an image, and locks every step in detector mode', () => {
+  it('keeps Time zero off for an image', () => {
     render({ kind: 'image' })
     const timeZero = boxes()[0]
     expect(timeZero.getAttribute('aria-label')).toBe('Time zero')
@@ -105,18 +107,55 @@ describe('StepChecklist', () => {
     expect(timeZero.disabled).toBe(true)
     expect(status('time_zero')).toBe('not for images')
     expect(boxes().slice(1).every((b) => b.checked && !b.disabled)).toBe(true)
-
-    render({ mode: 'detector' })
-    expect(boxes().every((b) => b.disabled)).toBe(true)
-    expect(host.textContent).toContain('switch to Full to choose steps')
-    expect(status('dewow')).toBe('detector mode')
   })
 
-  it('is read-only on API 1.1 and shows the five steps as ran in full mode', () => {
+  it('hides the step list in detector mode and shows the same choice again in full', () => {
+    function Harness() {
+      const [mode, setMode] = useState<Mode>('full')
+      const [choice, setChoice] = useState<StepChoice>({ ...DEFAULT_STEP_CHOICE, enabled: [...DEFAULT_STEP_CHOICE.enabled] })
+      return (
+        <>
+          <button type="button" onClick={() => setMode((m) => (m === 'full' ? 'detector' : 'full'))}>
+            Switch mode
+          </button>
+          <StepChecklist choice={choice} onChange={setChoice} kind="gprmax" mode={mode} supportsSteps processing={null} />
+        </>
+      )
+    }
+    act(() => root.render(<Harness />))
+    const dewow = () => boxes().find((b) => b.getAttribute('aria-label') === 'Dewow')!
+    act(() => dewow().click())
+    expect(dewow().checked).toBe(false)
+    act(() => host.querySelector('button')!.click())
+    expect(host.querySelector('[aria-label="Processing steps"]')).toBeNull()
+    expect(host.textContent).not.toContain('switch to Full to choose steps')
+    expect(host.querySelector('[aria-label="Gain method"]')).toBeNull()
+    act(() => host.querySelector('button')!.click())
+    expect(host.querySelector('[aria-label="Processing steps"]')).not.toBeNull()
+    expect(dewow().checked).toBe(false)
+  })
+
+  it('puts each description directly under its title row', () => {
+    render({ baseline: { ...DEFAULT_STEP_CHOICE, enabled: [...DEFAULT_STEP_CHOICE.enabled] } })
+    const rows = [...host.querySelectorAll('li[data-step]')]
+    expect(rows.map((row) => row.getAttribute('data-step'))).toEqual([...STEP_NAMES])
+    for (const row of rows) {
+      const head = row.firstElementChild
+      const next = head?.nextElementSibling
+      expect(head?.classList.contains('step-head')).toBe(true)
+      expect(next?.classList.contains('step-help')).toBe(true)
+      expect(head?.querySelector('.reset-slot')).toBeNull()
+      expect(row.querySelector(':scope > .reset-slot')).toBeNull()
+    }
+    expect(host.querySelector('button[aria-label="Reset Gain method to the run\'s value"]')).toBeNull()
+  })
+
+  it('is read-only on API 1.1 and shows no ran label', () => {
     render({ supportsSteps: false })
     expect(boxes().every((b) => b.checked && b.disabled)).toBe(true)
     expect(host.textContent).toContain('step choice needs API 2.0')
-    for (const step of STEP_NAMES) expect(status(step)).toBe('ran')
+    for (const step of STEP_NAMES) expect(status(step)).toBeUndefined()
+    expect(host.textContent).not.toContain('ran')
   })
 
   it('disables the gain toggle when Gain is unticked, and keeps the SEC values', () => {
@@ -129,13 +168,13 @@ describe('StepChecklist', () => {
     expect(gainButton('SEC').disabled).toBe(false)
 
     act(() => gainButton('SEC').click())
-    expect(host.textContent).toContain('undoes geometric spreading and soil attenuation with one gain curve for all traces; relative amplitudes are kept')
+    expect(host.textContent).toContain('relative amplitudes are kept')
     expect(host.textContent).toContain('Attenuation ≈ 1.69 × σ (mS/m) / √εr')
     // No disclaimer under SEC (the API's old sentence, or any alert).
     expect(host.textContent).not.toContain('trained on AGC-style images')
     expect(host.querySelector('[role="alert"]')).toBeNull()
-    const attenuation = host.querySelector<HTMLInputElement>('input[aria-label="SEC attenuation (dB/m)"]')!
-    const maxGain = host.querySelector<HTMLInputElement>('input[aria-label="SEC max gain (dB)"]')!
+    const attenuation = host.querySelector<HTMLInputElement>('input[aria-label="SEC attenuation in dB/m"]')!
+    const maxGain = host.querySelector<HTMLInputElement>('input[aria-label="SEC max gain in dB"]')!
     const power = host.querySelector<HTMLInputElement>('input[aria-label="SEC power"]')!
     expect([attenuation.value, maxGain.value, power.value]).toEqual(['2', '60', '1'])
 

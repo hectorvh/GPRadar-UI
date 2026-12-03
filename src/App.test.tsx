@@ -95,11 +95,11 @@ vi.mock('./lib/api', async (importOriginal) => {
 })
 
 /** The tab each annotated PNG was asked for. The canvas is not drawn (jsdom has none), so it rejects. */
-const pngCalls: { stage: string | undefined; detected: boolean | undefined }[] = []
+const pngCalls: { stage: string | undefined; detected: boolean | undefined; circles: boolean | undefined }[] = []
 vi.mock('./lib/exportPng', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./lib/exportPng')>()),
-  annotatedPng: (_r: RunResponse, _t: number, stage?: string, detected?: boolean) => {
-    pngCalls.push({ stage, detected })
+  annotatedPng: (_r: RunResponse, _t: number, stage?: string, detected?: boolean, circles?: boolean) => {
+    pngCalls.push({ stage, detected, circles })
     return Promise.reject(new Error('no canvas in jsdom'))
   },
 }))
@@ -304,30 +304,30 @@ describe('setup of a shown result', () => {
 
   it('a changed metadata field shows only its reset icon, and clicking it restores that field', async () => {
     const icon = (name: string) => document.querySelector<HTMLButtonElement>(`button[aria-label="Reset ${name} to the run's value"]`)
-    expect(icon('Frequency (MHz)')).toBeNull()
+    expect(icon('Frequency')).toBeNull()
     await setFrequency('250')
-    expect(icon('Frequency (MHz)')).not.toBeNull()
-    expect(icon('Frequency (MHz)')!.title).toBe('Back to the value used in this run (400)')
-    expect(icon('Time window (ns)')).toBeNull()
+    expect(icon('Frequency')).not.toBeNull()
+    expect(icon('Frequency')!.title).toBe('Back to the value used in this run (400)')
+    expect(icon('Time window')).toBeNull()
     await setFrequency('180')
     const time = document.getElementById('m-time_window_ns') as HTMLInputElement
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(time, '10')
       time.dispatchEvent(new Event('input', { bubbles: true }))
     })
-    expect(icon('Time window (ns)')).not.toBeNull()
-    await act(async () => icon('Frequency (MHz)')!.click())
+    expect(icon('Time window')).not.toBeNull()
+    await act(async () => icon('Frequency')!.click())
     expect(input('frequency_mhz').value).toBe('400')
     expect(badge('frequency_mhz')).toBe('default')
-    expect(icon('Frequency (MHz)')).toBeNull()
+    expect(icon('Frequency')).toBeNull()
     expect(input('time_window_ns').value).toBe('10')
-    expect(icon('Time window (ns)')).not.toBeNull()
+    expect(icon('Time window')).not.toBeNull()
     // Typing the run's value again hides the icon, with no Reset button left.
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(time, '52.5')
       time.dispatchEvent(new Event('input', { bubbles: true }))
     })
-    expect(icon('Time window (ns)')).toBeNull()
+    expect(icon('Time window')).toBeNull()
     expect(document.querySelector('button[aria-label^="Reset "]')).toBeNull()
     expect([...document.querySelectorAll('aside button')].some((b) => b.textContent === 'Reset')).toBe(false)
   })
@@ -402,6 +402,8 @@ describe('phones: setup sheet from the action bar while a result is shown', () =
     expect(sheet().open).toBe(true)
     expect(modal).toContain(sheet()) // opened modally: the browser traps focus in it
     expect(sheet().querySelector('[aria-label="Processing mode"]')).not.toBeNull()
+    expect(sheet().querySelector('[aria-label="Processing steps"]')).toBeNull()
+    expect(sheet().textContent).toContain('Only resizes and normalizes for the model. For already processed images. Use Full pipeline for raw files')
     expect((sheet().querySelector('#m-frequency_mhz') as HTMLInputElement).value).toBe('400')
     expect(badge('time_window_ns')).toBe('file')
     // the patch's Run buttons (re-run the same input at any time), as in the desktop panel
@@ -409,7 +411,15 @@ describe('phones: setup sheet from the action bar while a result is shown', () =
     // pinned to the bottom of the sheet, as in the desktop panel
     const footer = sheet().querySelector('.sheet-body')!.lastElementChild!
     expect(footer.classList.contains('run-footer')).toBe(true)
+    expect((footer as HTMLElement).style.marginTop).toBe('auto')
     expect([...footer.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Run detection'])
+    expect(sheet().textContent).toContain('Depth and migration')
+    expect(sheet().textContent).toContain('Pipe estimation')
+    expect(sheet().textContent).not.toContain('Migrate after detection')
+    const processing = [...sheet().querySelectorAll<HTMLButtonElement>('button.sec-toggle')].find((b) => b.textContent?.includes('Processing'))!
+    expect(processing.getAttribute('aria-expanded')).toBe('true')
+    expect(processing.textContent).not.toContain('+')
+    expect(processing.textContent).not.toContain('−')
   })
 
   it('the sheet resets one field from its own icon, and the footer stays the Run button', async () => {
@@ -417,7 +427,7 @@ describe('phones: setup sheet from the action bar while a result is shown', () =
     await tap(barButton('Setup')!)
     expect(sheet().querySelector('button[aria-label^="Reset "]')).toBeNull()
     await setFrequency('250')
-    const icon = sheet().querySelector<HTMLButtonElement>('button[aria-label="Reset Frequency (MHz) to the run\'s value"]')
+    const icon = sheet().querySelector<HTMLButtonElement>('button[aria-label="Reset Frequency to the run\'s value"]')
     expect(icon).not.toBeNull()
     expect([...sheet().querySelectorAll('.run-footer button')].map((b) => b.textContent)).toEqual(['Run detection'])
     await act(async () => icon!.click())
@@ -754,7 +764,7 @@ describe('metadata with an API 2.0 backend: εr / velocity, antenna offset, samp
   it('sends exactly one of εr and velocity: the selected one', async () => {
     await chooseSample('Utility')
     await setField('eps_r', '9')
-    await act(async () => pairButton('Velocity (m/ns)').click())
+    await act(async () => pairButton('Velocity').click())
     expect(document.querySelector('input#m-eps_r')).toBeNull()
     expect(derived('eps_r')).toBe('9.000') // nothing typed in velocity yet: εr's own value
     await setField('velocity_m_ns', '0.12')
@@ -836,14 +846,16 @@ describe('stored sample results (API 2.1)', () => {
     const png = () => [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'Annotated PNG')!
     pngCalls.length = 0
     await act(async () => png().click())
+    const depthBox = [...document.querySelectorAll<HTMLInputElement>('aside input[type="checkbox"]')].find((el) => el.parentElement?.textContent?.includes('Depth and migration'))!
+    await act(async () => depthBox.click())
     await act(async () => tab('Depth')!.click())
     await act(async () => png().click())
     await act(async () => tab('Input')!.click())
     await act(async () => png().click())
     expect(pngCalls).toEqual([
-      { stage: 'detections', detected: true },
-      { stage: 'depth', detected: true },
-      { stage: 'input', detected: true },
+      { stage: 'detections', detected: true, circles: true },
+      { stage: 'depth', detected: true, circles: true },
+      { stage: 'input', detected: true, circles: true },
     ])
   })
 
@@ -864,7 +876,7 @@ describe('stored sample results (API 2.1)', () => {
 
       pngCalls.length = 0
       await act(async () => button('Annotated PNG')!.click())
-      expect(pngCalls).toEqual([{ stage: 'pipes', detected: true }])
+      expect(pngCalls).toEqual([{ stage: 'pipes', detected: true, circles: true }])
 
       // jsdom has no object URLs: catch the CSV blob instead
       const blobs: Blob[] = []
@@ -1132,7 +1144,7 @@ describe('processing steps (API 2.0)', () => {
     await act(async () => panelButton('SEC')!.click())
     const panel = document.querySelector('aside.inputpanel')
     expect(panel?.textContent).not.toContain('trained on AGC-style images')
-    await setSec('SEC attenuation (dB/m)', '4')
+    await setSec('SEC attenuation in dB/m', '4')
     await act(async () => panelButton('Run processing')!.click())
     expect(runs[0].req.steps).toBeUndefined()
     expect(runs[0].req).toMatchObject({ gain_method: 'sec', sec_attenuation_db_m: 4, sec_max_gain_db: 60, sec_power: 1 })
@@ -1141,8 +1153,8 @@ describe('processing steps (API 2.0)', () => {
     await act(async () => stepBox('Gain')!.click())
     expect(panelButton('SEC')!.disabled).toBe(true)
     expect(panelButton('AGC')!.disabled).toBe(true)
-    expect(document.querySelector<HTMLInputElement>('aside input[aria-label="SEC attenuation (dB/m)"]')!.disabled).toBe(true)
-    expect(document.querySelector<HTMLInputElement>('aside input[aria-label="SEC attenuation (dB/m)"]')!.value).toBe('4')
+    expect(document.querySelector<HTMLInputElement>('aside input[aria-label="SEC attenuation in dB/m"]')!.disabled).toBe(true)
+    expect(document.querySelector<HTMLInputElement>('aside input[aria-label="SEC attenuation in dB/m"]')!.value).toBe('4')
     await act(async () => panelButton('Run processing')!.click())
     expect(runs[1].req.steps).toEqual(['time_zero', 'dewow', 'background', 'bandpass'])
     expect(runs[1].req.gain_method).toBeUndefined()
@@ -1173,51 +1185,65 @@ describe('processing steps (API 2.0)', () => {
   it('resets one changed setting at a time, and the icon goes once it matches the run', async () => {
     const icon = (name: string) => document.querySelector<HTMLButtonElement>(`button[aria-label="Reset ${name} to the run's value"]`)
     await chooseSample('400 MHz')
-    expect(icon('Frequency (MHz)')).toBeNull()
+    expect(icon('Frequency')).toBeNull()
     await act(async () => panelButton('Run processing')!.click())
     await finishRun(0, runResult20('sim.out'))
 
     await setFrequency('500')
-    expect(icon('Frequency (MHz)')).not.toBeNull()
-    expect(icon('Time window (ns)')).toBeNull()
+    expect(icon('Frequency')).not.toBeNull()
+    expect(icon('Time window')).toBeNull()
     await act(async () => stepBox('Dewow')!.click())
-    expect(icon('Dewow')).not.toBeNull()
-    await act(async () => icon('Frequency (MHz)')!.click())
+    expect(stepBox('Dewow')!.checked).toBe(false)
+    expect(icon('Dewow')).toBeNull()
+    await act(async () => icon('Frequency')!.click())
     expect(input('frequency_mhz').value).toBe('400')
-    expect(icon('Frequency (MHz)')).toBeNull()
+    expect(icon('Frequency')).toBeNull()
     expect(stepBox('Dewow')!.checked).toBe(false)
 
-    await act(async () => icon('Dewow')!.click())
+    await act(async () => stepBox('Dewow')!.click())
     expect(stepBox('Dewow')!.checked).toBe(true)
     expect(icon('Dewow')).toBeNull()
 
     await act(async () => panelButton('SEC')!.click())
-    await setSec('SEC attenuation (dB/m)', '4')
-    expect(icon('Attenuation (dB/m)')?.title).toBe('Back to the value used in this run (2)')
-    expect(icon('Max gain (dB)')).toBeNull()
-    expect(icon('Gain method')).not.toBeNull()
-    await act(async () => icon('Attenuation (dB/m)')!.click())
-    expect(document.querySelector<HTMLInputElement>('aside input[aria-label="SEC attenuation (dB/m)"]')!.value).toBe('2')
-    expect(icon('Attenuation (dB/m)')).toBeNull()
+    await setSec('SEC attenuation in dB/m', '4')
+    expect(icon('Attenuation')?.title).toBe('Back to the value used in this run (2)')
+    expect(icon('Max gain')).toBeNull()
+    expect(icon('Gain method')).toBeNull()
+    expect(panelButton('Run processing')!.disabled).toBe(false)
+    await act(async () => icon('Attenuation')!.click())
+    expect(document.querySelector<HTMLInputElement>('aside input[aria-label="SEC attenuation in dB/m"]')!.value).toBe('2')
+    expect(icon('Attenuation')).toBeNull()
     expect(document.querySelector('aside [aria-label="Gain method"] button[aria-pressed="true"]')?.textContent).toBe('SEC')
-    await act(async () => icon('Gain method')!.click())
+    await act(async () => panelButton('AGC')!.click())
     expect(document.querySelector('aside [aria-label="Gain method"] button[aria-pressed="true"]')?.textContent).toBe('AGC')
     expect(icon('Gain method')).toBeNull()
 
     const detector = [...document.querySelectorAll<HTMLButtonElement>('aside [aria-label="Processing mode"] button')].find((b) => b.textContent === 'Detector only')!
     await act(async () => detector.click())
-    expect(icon('Processing mode')?.title).toBe('Back to the value used in this run (Full pipeline)')
-    await act(async () => icon('Processing mode')!.click())
+    expect(icon('Processing mode')).toBeNull()
+    expect(document.querySelector('aside [aria-label="Processing steps"]')).toBeNull()
+    const panel = document.querySelector('aside.inputpanel')!
+    expect(panel.textContent).toContain(
+      'Only resizes and normalizes for the model. For already processed images. Use Full pipeline for raw files',
+    )
+    expect(panel.textContent).not.toContain('Raw data without preprocessing')
+    expect(panelButton('Run detection')!.disabled).toBe(false)
+    const full = [...document.querySelectorAll<HTMLButtonElement>('aside [aria-label="Processing mode"] button')].find((b) => b.textContent === 'Full pipeline')!
+    await act(async () => full.click())
     expect(document.querySelector('aside [aria-label="Processing mode"] button[aria-pressed="true"]')?.textContent).toBe('Full pipeline')
+    expect(document.querySelector('aside [aria-label="Processing steps"]')).not.toBeNull()
     expect(icon('Processing mode')).toBeNull()
 
-    const migrateBox = [...document.querySelectorAll<HTMLInputElement>('aside input[type="checkbox"]')].find((el) => el.parentElement?.textContent?.includes('Migrate after detection'))!
-    expect(migrateBox.checked).toBe(false)
-    await act(async () => migrateBox.click())
-    expect(icon('Migrate after detection')?.title).toBe("Back to the value used in this run (off)")
-    await act(async () => icon('Migrate after detection')!.click())
-    expect(migrateBox.checked).toBe(false)
-    expect(icon('Migrate after detection')).toBeNull()
+    const depthBox = [...document.querySelectorAll<HTMLInputElement>('aside input[type="checkbox"]')].find((el) => el.parentElement?.textContent?.includes('Depth and migration'))!
+    expect(depthBox.checked).toBe(true)
+    expect(document.body.textContent).not.toContain('Migrate after detection')
+    await act(async () => depthBox.click())
+    expect(depthBox.checked).toBe(false)
+    expect(icon('Depth and migration')).toBeNull()
+    expect(panelButton('Run processing')!.disabled).toBe(false)
+    await act(async () => depthBox.click())
+    expect(depthBox.checked).toBe(true)
+    expect(icon('Depth and migration')).toBeNull()
 
     const eps = input('eps_r')
     await act(async () => {
@@ -1225,14 +1251,175 @@ describe('processing steps (API 2.0)', () => {
       eps.dispatchEvent(new Event('input', { bubbles: true }))
     })
     expect(icon('Ground velocity from')).not.toBeNull()
-    expect(icon('Frequency (MHz)')).toBeNull()
-    const velocity = [...document.querySelectorAll<HTMLButtonElement>('[aria-label="Ground velocity from"] button')].find((b) => b.textContent === 'Velocity (m/ns)')!
+    expect(icon('Frequency')).toBeNull()
+    const velocity = [...document.querySelectorAll<HTMLButtonElement>('[aria-label="Ground velocity from"] button')].find((b) => b.textContent === 'Velocity')!
     await act(async () => velocity.click())
     await act(async () => icon('Ground velocity from')!.click())
     expect(document.querySelector('[aria-label="Ground velocity from"] button[aria-pressed="true"]')?.textContent).toBe('Permittivity εr')
     expect(input('eps_r').value).toBe('8.99')
     expect(icon('Ground velocity from')).toBeNull()
     expect(document.querySelector('button[aria-label^="Reset "]')).toBeNull()
+  })
+
+  const outputBox = (name: string) =>
+    [...document.querySelectorAll<HTMLInputElement>('aside input[type="checkbox"]')].find((el) => el.parentElement?.textContent?.includes(name))
+  const tab = (name: string) => [...document.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((t) => t.textContent === name)
+
+  it('puts Outputs after the metadata, both ticked, with no Migrate checkbox', async () => {
+    await chooseSample('400 MHz')
+    const panel = document.querySelector('aside.inputpanel')!
+    expect(panel.textContent).not.toContain('Migrate after detection')
+    expect(outputBox('Depth and migration')!.checked).toBe(true)
+    expect(outputBox('Pipe estimation')!.checked).toBe(true)
+    const meta = panel.querySelector('#meta-fields')!
+    const title = [...panel.querySelectorAll('.sec-title')].find((el) => el.textContent === 'Outputs')!
+    const info = [...panel.querySelectorAll('.sec-title')].find((el) => el.textContent === 'Run info')!
+    expect(meta.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(title.compareDocumentPosition(info) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(title.closest('button')).toBeNull()
+  })
+
+  it('hides the depth and pipe tabs when the boxes are off, and sends migrate=false only for depth', async () => {
+    await chooseSample('400 MHz')
+    await act(async () => panelButton('Run processing')!.click())
+    await finishRun(0, runResult20('sim.out'))
+    expect(tab('Depth')).toBeDefined()
+    expect(tab('Migration')).toBeDefined()
+    await act(async () => tab('Depth')!.click())
+    await act(async () => outputBox('Depth and migration')!.click())
+    expect(tab('Depth')).toBeUndefined()
+    expect(tab('Migration')).toBeUndefined()
+    expect(tab('Preprocessing')?.getAttribute('aria-selected')).toBe('true')
+    expect(runs).toHaveLength(1)
+    // Back on, so this is still the run on screen and Run detection can show it.
+    await act(async () => outputBox('Depth and migration')!.click())
+    await act(async () => panelButton('Run detection')!.click())
+    expect(runs).toHaveLength(1)
+    await act(async () => tab('Pipe location')!.click())
+    expect(document.querySelector('section[aria-label="Pipe location"]')).not.toBeNull()
+    await act(async () => outputBox('Pipe estimation')!.click())
+    expect(tab('Pipe location')).toBeUndefined()
+    expect(document.querySelector('section[aria-label="Pipe location"]')).toBeNull()
+    expect(tab('Detections')?.getAttribute('aria-selected')).toBe('true')
+    expect(runs).toHaveLength(1)
+    const blobs: Blob[] = []
+    const created = vi.spyOn(URL, 'createObjectURL').mockImplementation((b) => (blobs.push(b as Blob), 'blob:csv'))
+    URL.revokeObjectURL = () => {}
+    const csv = [...document.querySelectorAll<HTMLButtonElement>('main button')].find((b) => b.textContent === 'CSV')!
+    await act(async () => csv.click())
+    expect(await blobs[0].text()).not.toContain('circle_x_m')
+    created.mockRestore()
+    pngCalls.length = 0
+    const png = [...document.querySelectorAll<HTMLButtonElement>('main button')].find((b) => b.textContent === 'Annotated PNG')!
+    await act(async () => png.click())
+    expect(pngCalls).toEqual([{ stage: 'detections', detected: true, circles: false }])
+    await act(async () => outputBox('Depth and migration')!.click())
+    expect([...document.querySelectorAll('.stage-tabs [role="tab"]')].map((t) => t.textContent)).toEqual(['Input', 'Preprocessing', 'Detections'])
+    expect(runs).toHaveLength(1)
+    await act(async () => panelButton('Run processing')!.click())
+    expect(runs[1].req.migrate).toBe(false)
+  })
+
+  it('keeps a saved analysis\'s output choices, and an older one follows the run', async () => {
+    const open = async (name: string) => {
+      const button = [...document.querySelectorAll<HTMLButtonElement>('button.proj-open')].find((b) => b.textContent?.includes(name))!
+      await act(async () => button.click())
+    }
+    await open('Plain scan')
+    expect(outputBox('Depth and migration')!.checked).toBe(false)
+    expect(outputBox('Pipe estimation')!.checked).toBe(true)
+    await act(async () => outputBox('Pipe estimation')!.click())
+    await settle()
+    expect(saved().find((a) => a.id === 'plain')?.outputs).toEqual({ depth: false, pipes: false })
+    act(() => root.unmount())
+    root = createRoot(host)
+    await act(async () => root.render(<App />))
+    for (let i = 0; i < 4; i++) await settle()
+    await open('Plain scan')
+    expect(outputBox('Depth and migration')!.checked).toBe(false)
+    expect(outputBox('Pipe estimation')!.checked).toBe(false)
+    expect(tab('Pipe location')).toBeUndefined()
+    expect(tab('Depth')).toBeUndefined()
+  })
+
+  it('keeps Depth for an image in detector mode and sends no migration', async () => {
+    await chooseSample('Utility')
+    const panel = document.querySelector('aside.inputpanel')!
+    expect(outputBox('Depth and migration')!.checked).toBe(true)
+    expect(panel.textContent).toContain('Images are not migrated in detector mode: depth only')
+    await act(async () => panelButton('Run detection')!.click())
+    expect(runs[0].req.migrate).toBeUndefined()
+    await finishRun(0, { ...runResult20('img.png'), mode: 'detector', input: { ...runResult20().input, kind: 'image', filename: 'img.png' } })
+    expect(outputBox('Depth and migration')!.checked).toBe(true)
+    expect(tab('Depth')).toBeDefined()
+    expect(runs[0].req.migrate).toBeUndefined()
+  })
+
+  it('pins Run detection to the bottom of the panel in both modes', async () => {
+    await chooseSample('400 MHz')
+    const panel = document.querySelector('aside.inputpanel') as HTMLElement
+    const footer = () => panel.querySelector('.run-footer') as HTMLElement
+    const detect = () => [...footer().querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'Run detection')!
+    expect(panel.style.display).toBe('flex')
+    expect(panel.style.flexDirection).toBe('column')
+    expect(panel.style.minHeight).toBe('100%')
+    expect(footer().style.marginTop).toBe('auto')
+    expect(panel.lastElementChild).toBe(footer())
+    expect([...footer().querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Run processing', 'Run detection'])
+    const fullBottom = detect().getBoundingClientRect().bottom
+    const detector = [...panel.querySelectorAll<HTMLButtonElement>('[aria-label="Processing mode"] button')].find((b) => b.textContent === 'Detector only')!
+    await act(async () => detector.click())
+    expect([...footer().querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Run detection'])
+    expect(detect().getBoundingClientRect().bottom).toBe(fullBottom)
+    expect(panel.lastElementChild).toBe(footer())
+  })
+
+  it('collapses Processing and Metadata with a chevron, and Processing starts open', async () => {
+    await chooseSample('400 MHz')
+    const panel = document.querySelector('aside.inputpanel')!
+    const header = (title: string) => [...panel.querySelectorAll<HTMLButtonElement>('button.sec-toggle')].find((b) => b.textContent?.includes(title))!
+    const processing = header('2 · Processing')
+    const metadata = header('3 · Metadata')
+    expect(processing.getAttribute('aria-expanded')).toBe('true')
+    expect(processing.querySelector('.sec-chevron svg')).not.toBeNull()
+    expect(processing.textContent).not.toContain('+')
+    expect(processing.textContent).not.toContain('−')
+    expect(metadata.textContent).not.toContain('+')
+    expect(metadata.textContent).not.toContain('−')
+    expect(panel.querySelector('[aria-label="Processing steps"]')).not.toBeNull()
+    await act(async () => processing.click())
+    expect(processing.getAttribute('aria-expanded')).toBe('false')
+    expect(panel.querySelector('[aria-label="Processing mode"]')).toBeNull()
+    expect(panel.querySelector('[aria-label="Processing steps"]')).toBeNull()
+    expect(metadata.getAttribute('aria-expanded')).toBe('true')
+    await act(async () => metadata.click())
+    expect(metadata.getAttribute('aria-expanded')).toBe('false')
+    expect(panel.querySelector('#meta-fields')).toBeNull()
+    await act(async () => metadata.click())
+    expect(panel.querySelector('#meta-fields')).not.toBeNull()
+  })
+
+  it('shows the unit beside the box, and a reset icon only on a changed number', async () => {
+    await chooseSample('400 MHz')
+    await act(async () => panelButton('Run processing')!.click())
+    await finishRun(0, runResult20('sim.out'))
+    const freq = input('frequency_mhz')
+    expect(document.querySelector('label[for="m-frequency_mhz"]')!.textContent).not.toContain('(')
+    expect(freq.getAttribute('aria-label')).toBe('Frequency in MHz')
+    expect(freq.parentElement?.querySelector('.unit')?.textContent).toBe('MHz')
+    expect(document.querySelector('label[for="m-tx_rx_offset_m"]')!.textContent).toContain('Tx-Rx offset')
+    expect(document.querySelector('label[for="m-tx_rx_offset_m"]')!.textContent).not.toContain('(')
+    expect(input('tx_rx_offset_m').parentElement?.querySelector('.unit')?.textContent).toBe('m')
+    await act(async () => stepBox('Dewow')!.click())
+    expect(document.querySelector('button[aria-label="Reset Dewow to the run\'s value"]')).toBeNull()
+    expect(panelButton('Run processing')!.disabled).toBe(false)
+    await setFrequency('500')
+    expect(document.querySelector('button[aria-label="Reset Frequency to the run\'s value"]')).not.toBeNull()
+    await act(async () => panelButton('SEC')!.click())
+    const attenuation = document.querySelector<HTMLInputElement>('aside input[aria-label="SEC attenuation in dB/m"]')!
+    expect(attenuation.parentElement?.querySelector('.unit')?.textContent).toBe('dB/m')
+    expect(document.querySelector('aside .field')!.textContent).not.toMatch(/Attenuation \(/)
+    for (const row of document.querySelectorAll('aside [data-step] .src')) expect(row.textContent).not.toBe('ran')
   })
 })
 
@@ -1301,7 +1488,7 @@ describe('gain default per input and API version', () => {
 
     it('SEC with a number of your own on a raw record sends SEC and its numbers', async () => {
       await chooseSample('400 MHz')
-      const el = document.querySelector<HTMLInputElement>('aside input[aria-label="SEC max gain (dB)"]')!
+      const el = document.querySelector<HTMLInputElement>('aside input[aria-label="SEC max gain in dB"]')!
       await act(async () => {
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(el, '40')
         el.dispatchEvent(new Event('input', { bubbles: true }))
@@ -1312,7 +1499,7 @@ describe('gain default per input and API version', () => {
 
     it('an image starts with AGC (nothing sent); SEC on an image sends SEC and its numbers', async () => {
       await chooseSample('Utility')
-      expect(pressed()).toBe('AGC')
+      expect(document.querySelector('aside.inputpanel [aria-label="Processing steps"]')).toBeNull()
       await act(async () => fullButton().click())
       expect(pressed()).toBe('AGC')
       await act(async () => panelButton('Run processing')!.click())
@@ -1329,8 +1516,8 @@ describe('gain default per input and API version', () => {
       await chooseSample('400 MHz')
       await act(async () => panelButton('AGC')!.click())
       await chooseSample('Utility')
-      expect(pressed()).toBe('AGC')
       await act(async () => fullButton().click())
+      expect(pressed()).toBe('AGC')
       await act(async () => panelButton('SEC')!.click())
       await chooseSample('400 MHz')
       expect(pressed()).toBe('SEC')
@@ -1346,12 +1533,11 @@ describe('gain default per input and API version', () => {
       // The default setup is the stored one: Run waits for a change, and no reset icon is offered.
       expect(panelButton('Run processing')!.disabled).toBe(true)
       expect(document.querySelector('button[aria-label^="Reset "]')).toBeNull()
-      // AGC is a change; the gain icon puts SEC back, and Run waits again.
+      // AGC is a change, so Run is offered. The gain toggle has no reset icon; SEC puts the stored choice back.
       await act(async () => panelButton('AGC')!.click())
       expect(panelButton('Run processing')!.disabled).toBe(false)
-      const gain = document.querySelector<HTMLButtonElement>('button[aria-label="Reset Gain method to the run\'s value"]')
-      expect(gain?.title).toBe('Back to the value used in this run (SEC)')
-      await act(async () => gain!.click())
+      expect(document.querySelector('button[aria-label="Reset Gain method to the run\'s value"]')).toBeNull()
+      await act(async () => panelButton('SEC')!.click())
       expect(pressed()).toBe('SEC')
       expect(panelButton('Run processing')!.disabled).toBe(true)
       expect(document.querySelector('button[aria-label^="Reset "]')).toBeNull()
@@ -1409,7 +1595,7 @@ describe('Run buttons pinned to the bottom of the right panel', () => {
     await finishRun(0, runResult('sim.out'))
     await setFrequency('500')
     expect([...panel().lastElementChild!.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Run processing', 'Run detection'])
-    expect(document.querySelector('button[aria-label="Reset Frequency (MHz) to the run\'s value"]')).not.toBeNull()
+    expect(document.querySelector('button[aria-label="Reset Frequency to the run\'s value"]')).not.toBeNull()
   })
 
   it('are the last element of the panel in Detector only', async () => {
@@ -1483,6 +1669,8 @@ describe('full screen: only the central view', () => {
     const before = panels()
     expect(before).toEqual({ left: false, leftShow: true, right: true })
 
+    const depthOn = [...document.querySelectorAll<HTMLInputElement>('aside input[type="checkbox"]')].find((el) => el.parentElement?.textContent?.includes('Depth and migration'))!
+    await act(async () => depthOn.click())
     await act(async () => button('Full screen')!.click())
     expect(request).toHaveBeenCalledOnce()
     const target = targets[0] as HTMLElement

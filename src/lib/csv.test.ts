@@ -36,6 +36,15 @@ describe('detectionsToCsv', () => {
     expect(header.split(',')).toEqual([...CSV_COLUMNS])
   })
 
+  it('leaves the circle columns out when pipe estimation is off', () => {
+    const { header, rows } = parse(detectionsToCsv([det(1, 0.9, { circle: circle() })], ctx, false))
+    expect(header.split(',')).not.toContain('circle_x_m')
+    expect(header.split(',')).not.toContain('migrated_focus_depth_m')
+    expect(header.split(',')).toContain('apex_depth_m')
+    expect(rows[0]).not.toContain('1.25')
+    expect([...CIRCLE_COLUMNS].every((c) => !header.split(',').includes(c))).toBe(true)
+  })
+
   it('starts with # lines for mode, model revision, threshold, velocity and date', () => {
     const { comments } = parse(detectionsToCsv([], ctx))
     expect(comments).toContain('# mode: full')

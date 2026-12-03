@@ -19,7 +19,7 @@ interface Props {
 
 const MODES: { mode: Mode; label: string; hint: string }[] = [
   { mode: 'full', label: 'Full pipeline', hint: 'Time-zero, dewow, background removal and gain, then detection. For raw data' },
-  { mode: 'detector', label: 'Detector only', hint: 'Only resizes and normalizes for the model. For already processed images' },
+  { mode: 'detector', label: 'Detector only', hint: 'Only resizes and normalizes for the model. For already processed images. Use Full pipeline for raw files' },
 ]
 
 /** Preferences (saved in this browser) and the account Danger Zone. */

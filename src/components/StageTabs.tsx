@@ -73,6 +73,13 @@ interface Props {
    */
   migration?: boolean
   migrationReason?: string
+  /**
+   * False hides the tab. Omit to keep it (disabled, with its reason, when it cannot open).
+   * Depth and migration share one setup checkbox; pipe location has its own.
+   */
+  showDepth?: boolean
+  showMigration?: boolean
+  showPipes?: boolean
   /** id of the tab panel the tabs control. */
   controls: string
 }
@@ -94,6 +101,9 @@ export function StageTabs({
   pipesReason,
   migration,
   migrationReason,
+  showDepth = true,
+  showMigration = true,
+  showPipes = true,
   controls,
 }: Props) {
   const refs = useRef(new Map<Stage, HTMLButtonElement>())
@@ -103,14 +113,22 @@ export function StageTabs({
   const migrationTab = useContext(MigrationTabContext)
   const migrationOn = migration ?? migrationTab.enabled
   const migrationTitle = migrationReason ?? migrationTab.reason
-  const enabled = TABS.filter(
+  const offered = TABS.filter(
     (t) =>
-      (t.stage !== 'preprocessing' || preprocessing) &&
-      (t.stage !== 'detections' || detections) &&
-      (t.stage !== 'migration' || migrationOn) &&
-      (t.stage !== 'depth' || depth) &&
-      (t.stage !== 'pipes' || pipesOn),
-  ).map((t) => t.stage)
+      (t.stage !== 'migration' || showMigration) &&
+      (t.stage !== 'depth' || showDepth) &&
+      (t.stage !== 'pipes' || showPipes),
+  )
+  const enabled = offered
+    .filter(
+      (t) =>
+        (t.stage !== 'preprocessing' || preprocessing) &&
+        (t.stage !== 'detections' || detections) &&
+        (t.stage !== 'migration' || migrationOn) &&
+        (t.stage !== 'depth' || depth) &&
+        (t.stage !== 'pipes' || pipesOn),
+    )
+    .map((t) => t.stage)
 
   const go = (s: Stage) => {
     onStage(s)
@@ -133,7 +151,7 @@ export function StageTabs({
   // The processing steps are edited in the right panel (phones: the setup sheet), not under the tabs.
   return (
     <div role="tablist" aria-label="Pipeline stage" className="stage-tabs" onKeyDown={onKeyDown}>
-      {TABS.map(({ stage: s, label }) => {
+      {offered.map(({ stage: s, label }) => {
         const on = s === stage
         const off = !enabled.includes(s)
         return (

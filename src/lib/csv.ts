@@ -134,8 +134,10 @@ export function csvField(value: string | number | null | undefined): string {
 /** Comment lines are not quoted CSV, so keep them on one line. */
 const oneLine = (s: string) => s.replace(/[\r\n]+/g, ' ')
 
-export function detectionsToCsv(detections: Detection[], ctx: CsvContext): string {
+export function detectionsToCsv(detections: Detection[], ctx: CsvContext, circles = true): string {
   const shown = filterByThreshold(detections, ctx.threshold)
+  // Pipe estimation off: the circle columns are left out. The rest of the row stays.
+  const columns = circles ? CSV_COLUMNS : CSV_COLUMNS.filter((c) => !(CIRCLE_COLUMNS as readonly string[]).includes(c))
   const lines = [
     `# GPRadar detections`,
     `# mode: ${oneLine(ctx.mode)}`,
@@ -144,7 +146,7 @@ export function detectionsToCsv(detections: Detection[], ctx: CsvContext): strin
     `# velocity_m_ns: ${ctx.velocity ?? ''}`,
     `# date: ${ctx.date.toISOString()}`,
     `# box coordinates in processed-image pixels; depth assumes a constant velocity and is approximate`,
-    CSV_COLUMNS.join(','),
+    columns.join(','),
   ]
   const a = ctx.analysis
   const perAnalysis = a
@@ -164,7 +166,7 @@ export function detectionsToCsv(detections: Detection[], ctx: CsvContext): strin
       d.apex.twt_ns,
       d.apex.depth_m,
       ...perAnalysis,
-      ...circleCells(d),
+      ...(circles ? circleCells(d) : []),
     ]
     lines.push(row.map(csvField).join(','))
   }
