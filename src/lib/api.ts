@@ -90,6 +90,14 @@ export function getSamples(signal?: AbortSignal) {
   return getJson<Sample[]>('/samples', 20_000, signal)
 }
 
+/**
+ * GET /samples/{id}/result (API 2.1): the stored result of a sample's default setup, returned
+ * at once (no queue). Older APIs answer 404 (not_found); callers then run the sample as usual.
+ */
+export function sampleResult(id: string, signal?: AbortSignal) {
+  return getJson<RunResponse>(`/samples/${encodeURIComponent(id)}/result`, 30_000, signal)
+}
+
 export interface RunRequest {
   file?: File
   sampleId?: string

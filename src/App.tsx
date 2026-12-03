@@ -27,6 +27,7 @@ import { UploadDrop } from './components/UploadDrop'
 import type { Stage } from './components/StageTabs'
 import { Viewer } from './components/Viewer'
 import { useBackend, useSamples } from './hooks/useBackend'
+import { sampleResult } from './lib/api'
 import { useBatch, type QueueItem } from './hooks/useBatch'
 import { useBreakpoint } from './hooks/useBreakpoint'
 import { useLibrary } from './hooks/useLibrary'
@@ -62,6 +63,9 @@ import { validateFile } from './lib/validate'
 type Selection = { runId: string; id: number; from: 'box' | 'row' }
 /** Key of a library item: "p:<project id>" or "a:<analysis id>". */
 type ItemKey = string
+
+/** Run button tooltip over a sample's stored result whose setup is unchanged (API 2.1). */
+const STORED_TITLE = 'This is the stored result for this setup: change the mode or a value to run again'
 
 export default function App() {
   const { theme, toggle: toggleTheme } = useTheme()
@@ -128,6 +132,10 @@ export default function App() {
   const [moveId, setMoveId] = useState<string | null>(null)
   const [rejected, setRejected] = useState<string[]>([])
   const fileToken = useRef(0)
+  /** A sample's stored result is being fetched (API 2.1): the viewer shows its loading state. */
+  const [storedLoading, setStoredLoading] = useState(false)
+  /** Bumped by anything that replaces the input or starts a run: a late stored result is then ignored. */
+  const storedToken = useRef(0)
   /** Mode and metadata the latest single run was sent with. */
   const lastSetup = useRef<RunSetup | null>(null)
   /** Setup of the picked sample's first finished run: a later run with another setup is saved as "(edited)". */
@@ -197,6 +205,8 @@ export default function App() {
   /** Back to an empty single-analysis state (Home when no project is open). */
   const clearAnalysis = () => {
     fileToken.current++
+    storedToken.current++
+    setStoredLoading(false)
     run.reset()
     forgetShown()
     setSource(null)
@@ -233,6 +243,8 @@ export default function App() {
         return
       }
       setNotice(null)
+      storedToken.current++
+      setStoredLoading(false)
       const runMode = allowedMode(m, settings)
       // Full pipeline: this is Run processing; the detections wait for Run detection.
       setDetected(runMode !== 'full')
@@ -260,11 +272,42 @@ export default function App() {
     run.reset()
     showSampleSetup(s)
     setDetected(true)
-    // No automatic run: the radargram appears once the user presses Run.
+    // API 2.1 keeps the result of every sample's default setup: show it at once. Otherwise (or if
+    // the request fails, e.g. 404 on older APIs) nothing runs until the user presses Run.
+    const token = ++storedToken.current
+    setStoredLoading(!!s.has_stored_result)
+    if (s.has_stored_result) {
+      sampleResult(s.id)
+        .then((r) => {
+          if (token !== storedToken.current) return
+          showStoredResult({ ...r, stored: true })
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (token === storedToken.current) setStoredLoading(false)
+        })
+    }
+  }
+
+  /**
+   * A sample's stored result, as if both steps had run: every tab, the detections and the table,
+   * and the setup panel prefilled with its values. It counts as the sample's first (default)
+   * run, so an edited re-run is saved as "<sample name> (edited)".
+   */
+  const showStoredResult = (r: RunResponse) => {
+    showSetupOf(r, r.mode)
+    setMode(r.mode)
+    setDetected(true)
+    setStage('detections')
+    firstSampleSetup.current = { mode: r.mode, metadata: {} }
+    lastSetup.current = null
+    run.show(r)
   }
 
   const pickFile = async (file: File) => {
     setLanding(false)
+    storedToken.current++
+    setStoredLoading(false)
     const token = ++fileToken.current
     setChecking(true)
     setFileError(null)
@@ -356,6 +399,8 @@ export default function App() {
     const a = lib.getAnalysis(id)
     if (!a) return
     fileToken.current++
+    storedToken.current++
+    setStoredLoading(false)
     const sample = a.source.sampleId && samples.status === 'ok' ? samples.samples.find((x) => x.id === a.source.sampleId) : undefined
     setProjectViewId(null)
     setDraft(null)
@@ -630,9 +675,12 @@ export default function App() {
   const setupChanged = !!result && !!shownSetup && (mode !== shownSetup.mode || metaChanged(meta, shownSetup.meta))
   const fullMode = allowedMode(mode, settings) === 'full'
   const processedReady = !!result && result.mode === 'full' && !detected && !setupChanged && !busy
-  // Re-running the same input is allowed at any time (same or changed setup).
-  const canProcess = canRun
-  const canDetect = fullMode ? processedReady : canRun
+  // Re-running the same input is allowed at any time (same or changed setup), except over a stored
+  // result (API 2.1) with its detections shown: the same setup would give the same result, so Run
+  // waits for a change of mode or value.
+  const storedUnchanged = !!result?.stored && detected && !setupChanged
+  const canProcess = canRun && !storedUnchanged && !storedLoading
+  const canDetect = fullMode ? processedReady : canRun && !storedUnchanged && !storedLoading
   const step = nextStep({ mode: fullMode ? 'full' : 'detector', canProcess, canDetect })
   const steps: RunSteps = {
     mode: fullMode ? 'full' : 'detector',
@@ -650,7 +698,9 @@ export default function App() {
       ? result
         ? 'The uploaded file is not kept: upload it again to re-run'
         : 'Choose a file or a sample first'
-      : 'Time-zero, dewow, background removal and gain (Ctrl + Enter)',
+      : storedUnchanged
+        ? STORED_TITLE
+        : 'Time-zero, dewow, background removal and gain (Ctrl + Enter)',
     detectTitle: fullMode
       ? processedReady
         ? 'Show the detections found in the processed radargram (Ctrl + Enter)'
@@ -661,7 +711,9 @@ export default function App() {
         ? result
           ? 'The uploaded file is not kept: upload it again to re-run'
           : 'Choose a file or a sample first'
-        : 'Run the detector on the image as it is (Ctrl + Enter)',
+        : storedUnchanged
+          ? STORED_TITLE
+          : 'Run the detector on the image as it is (Ctrl + Enter)',
   }
   const runNext = () => {
     if (step === 'process') steps.onProcess()
@@ -697,8 +749,9 @@ export default function App() {
   // the run used and offer "Re-run with these values"; in the project window they set up the next B-scans.
   const showSetup = !home
 
-  const placeholder =
-    run.status === 'queued'
+  const placeholder = storedLoading
+    ? 'Loading the stored result…'
+    : run.status === 'queued'
       ? 'Waiting for the detector server…'
       : run.status === 'uploading' || run.status === 'running'
         ? fullMode
@@ -961,7 +1014,7 @@ export default function App() {
                 {SHOW_MPHIL_BANNER && <PrototypeBanner />}
                 {/* Step 1 only while choosing the input: once a run starts, the results take its place and
                     steps 2 and 3 (right panel) re-run the same input. */}
-                {!result && !busy && (
+                {!result && !busy && !storedLoading && (
                   <section className="input-step card" aria-label="Input B-Scan">
                     <p className="sec-title">1 · Input B-Scan</p>
                     <UploadDrop
@@ -975,7 +1028,7 @@ export default function App() {
                     )}
                   </section>
                 )}
-                {(busy || result) && (
+                {(busy || result || storedLoading) && (
                   <>
                     <Viewer
                       result={result}
@@ -989,12 +1042,12 @@ export default function App() {
                       scrollToId={current?.from === 'row' ? current.id : null}
                       onSelect={select('box')}
                       placeholder={placeholder}
-                      busy={busy}
+                      busy={busy || storedLoading}
                       onRun={null}
                       canRun={canRun}
                       detected={detected}
                     />
-                    {!detected ? null : phone ? (
+                    {!detected || storedLoading ? null : phone ? (
                       <DetectionCards
                         shown={shown}
                         total={result ? result.detections.length : null}

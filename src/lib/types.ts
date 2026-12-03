@@ -42,6 +42,14 @@ export interface Sample {
   description: string
   /** 2.0; absent or null on 1.1. */
   metadata?: SampleMetadata | null
+  /** 2.1: GET /samples/{id}/result returns the stored result of the default setup at once. */
+  has_stored_result?: boolean
+  /** 2.1: shown first among the samples. */
+  featured?: boolean
+  /** 2.1: licence of the sample data, e.g. "CC BY 4.0". */
+  licence?: string
+  /** 2.1: where the sample comes from (dataset, simulation). */
+  source?: string
 }
 
 /** The metadata fields the form shows and sends (1.1 and 2.0). */
@@ -136,6 +144,8 @@ export interface RunResponse {
   warnings: string[]
   /** fit: circle fitting (2.0). */
   timings_ms: { read: number; preprocess: number; inference: number; fit?: number; total: number }
+  /** 2.1: true when this is a sample's stored result (its default setup), not a new run. */
+  stored?: boolean
 }
 
 export type ErrorCode =

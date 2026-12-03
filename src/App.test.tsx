@@ -3,7 +3,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { RunRequest } from './lib/api'
-import { runResult } from './lib/fixtures'
+import { runResult, runResult20 } from './lib/fixtures'
 import type { Analysis } from './lib/library'
 import type { RunResponse, Sample } from './lib/types'
 
@@ -25,7 +25,14 @@ const SAMPLES: Sample[] = [
     // API 2.0: what /samples says about the sample (the manifest)
     metadata: { frequency_mhz: 900, time_window_ns: 12, trace_spacing_m: 0.002, eps_r: 6, note: 'Dry sand, εr 6 assumed from the model' },
   },
+  // API 2.1: samples with a stored result of their default setup
+  { id: 's', name: 'Stored pipe (gprMax)', kind: 'gprmax', default_mode: 'full', citation: '', description: '', has_stored_result: true },
+  { id: 'w', name: 'Slow store (gprMax)', kind: 'gprmax', default_mode: 'full', citation: '', description: '', has_stored_result: true },
+  { id: 'n', name: 'Missing store (gprMax)', kind: 'gprmax', default_mode: 'full', citation: '', description: '', has_stored_result: true },
 ]
+
+/** GET /samples/{id}/result: 's' answers, 'w' never does (still loading), anything else 404 (older API). */
+const sampleResultCalls: string[] = []
 
 /** The api_version the mocked /health reports (2.0.0 shows εr, velocity switch and the offset). */
 let apiVersion = '1.1.1'
@@ -40,12 +47,21 @@ vi.mock('./lib/store', () => ({
 
 /** Runs wait until the test finishes them, with the request they were sent. */
 const runs: { req: RunRequest; finish: (r: RunResponse) => void }[] = []
-vi.mock('./lib/api', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('./lib/api')>()),
-  getHealth: async () => ({ status: 'ok', api_version: apiVersion, model: { repo: 'r', file: 'f', revision: 'abc', sha256: 's' } }),
-  getSamples: async () => SAMPLES,
-  postRun: (req: RunRequest) => new Promise<RunResponse>((finish) => runs.push({ req, finish })),
-}))
+vi.mock('./lib/api', async (importOriginal) => {
+  const api = await importOriginal<typeof import('./lib/api')>()
+  return {
+    ...api,
+    sampleResult: (id: string) => {
+      sampleResultCalls.push(id)
+      if (id === 's') return Promise.resolve({ ...runResult20('stored.out'), run_id: 'stored-s' })
+      if (id === 'w') return new Promise<RunResponse>(() => {})
+      return Promise.reject(new api.ApiError(404, 'not_found', 'Not Found'))
+    },
+    getHealth: async () => ({ status: 'ok', api_version: apiVersion, model: { repo: 'r', file: 'f', revision: 'abc', sha256: 's' } }),
+    getSamples: async () => SAMPLES,
+    postRun: (req: RunRequest) => new Promise<RunResponse>((finish) => runs.push({ req, finish })),
+  }
+})
 
 const { default: App } = await import('./App')
 
@@ -525,5 +541,89 @@ describe('metadata with an API 1.1 backend', () => {
     expect(document.querySelector('#m-eps_r')).toBeNull()
     expect(document.querySelector('#m-tx_rx_offset_m')).toBeNull()
     expect(document.querySelector('[aria-label="Ground velocity from"]')).toBeNull()
+  })
+})
+
+describe('stored sample results (API 2.1)', () => {
+  const tab = (name: string) => [...document.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((t) => t.textContent === name)
+  const stepOne = () => document.querySelector('section[aria-label="Input B-Scan"]')
+
+  beforeEach(() => {
+    sampleResultCalls.length = 0
+  })
+
+  async function showStored() {
+    await chooseSample('Stored pipe')
+    await settle()
+    await settle()
+  }
+
+  it('shows the stored result at once, with every tab and the table, and starts no run', async () => {
+    await showStored()
+    expect(sampleResultCalls).toEqual(['s'])
+    expect(runs).toHaveLength(0)
+    expect(stepOne()).toBeNull()
+    expect(document.getElementById('viewer')).not.toBeNull()
+    for (const name of ['Input', 'Preprocessing', 'Detections']) expect(tab(name)?.getAttribute('aria-disabled')).toBeNull()
+    expect(tab('Detections')?.getAttribute('aria-selected')).toBe('true')
+    expect(document.querySelectorAll('main table tbody tr')).toHaveLength(2)
+    // the setup panel shows the stored run's values and sources; nothing to run until something changes
+    expect(input('frequency_mhz').value).toBe('400')
+    expect(badge('frequency_mhz')).toBe('sample')
+    expect(badge('time_window_ns')).toBe('file')
+    expect(panelButton('1 · Run processing')?.disabled).toBe(true)
+    expect(panelButton('2 · Run detection')?.disabled).toBe(true)
+    expect(saved()).toEqual([legacy])
+  })
+
+  it('a changed value enables Run processing, then the normal two steps; the run is saved as "(edited)"', async () => {
+    await showStored()
+    await setFrequency('250')
+    expect(panelButton('1 · Run processing')?.disabled).toBe(false)
+    await act(async () => panelButton('1 · Run processing')!.click())
+    expect(runs).toHaveLength(1)
+    expect(runs[0].req).toMatchObject({ sampleId: 's', mode: 'full', metadata: { frequency_mhz: 250 } })
+    await finishRun(0, { ...runResult('sim.png'), mode: 'full' })
+    expect(tab('Preprocessing')?.getAttribute('aria-selected')).toBe('true')
+    expect(panelButton('2 · Run detection')?.disabled).toBe(false)
+    await act(async () => panelButton('2 · Run detection')!.click())
+    expect(tab('Detections')?.getAttribute('aria-selected')).toBe('true')
+    expect(saved().map((a) => a.name)).toContain('Stored pipe (gprMax) (edited)')
+  })
+
+  it('while the stored result loads, the viewer shows its loading state instead of step 1', async () => {
+    await chooseSample('Slow store')
+    expect(stepOne()).toBeNull()
+    expect(document.getElementById('viewer')?.textContent).toContain('Loading the stored result…')
+    expect(document.querySelector('main table')).toBeNull()
+    expect(runs).toHaveLength(0)
+  })
+
+  it('falls back on a 404 (older API): the sample is selected as before, without an error', async () => {
+    await chooseSample('Missing store')
+    await settle()
+    expect(sampleResultCalls).toEqual(['n'])
+    expect(stepOne()).not.toBeNull()
+    expect(document.getElementById('viewer')).toBeNull()
+    expect(document.querySelector('[role="alert"]')).toBeNull()
+    expect(panelButton('1 · Run processing')?.disabled).toBe(false)
+    await act(async () => panelButton('1 · Run processing')!.click())
+    expect(runs[0].req).toMatchObject({ sampleId: 'n', mode: 'full' })
+  })
+
+  it('samples without a stored result are not fetched', async () => {
+    await chooseSample('400 MHz')
+    expect(sampleResultCalls).toEqual([])
+    expect(stepOne()).not.toBeNull()
+  })
+
+  it('Ctrl + Enter: nothing over an unchanged stored result; after a change it runs processing', async () => {
+    await showStored()
+    await rerun()
+    expect(runs).toHaveLength(0)
+    await setFrequency('250')
+    await rerun()
+    expect(runs).toHaveLength(1)
+    expect(runs[0].req).toMatchObject({ sampleId: 's', mode: 'full', metadata: { frequency_mhz: 250 } })
   })
 })

@@ -33,8 +33,9 @@
   added to the project, and *Add B-scans*.
 
 ### Changed
-- Picking a sample no longer runs it: it is selected like an upload and runs
-  with the Run buttons. The radargram and the table appear only after a run.
+- Picking a sample shows its stored result at once (API 2.1); edit the setup
+  to run it again. With an older API, or if the stored result cannot be
+  fetched, the sample is selected like an upload and runs with the Run buttons.
 - More space at the edges, on one 8 px scale (`--page-x`, `--section-gap`,
   `--card-pad`, `--panel-x` in base.css): 32 px page margins on desktop,
   24 px on tablets, 16 px on phones; 24 px between blocks; wider padding in
